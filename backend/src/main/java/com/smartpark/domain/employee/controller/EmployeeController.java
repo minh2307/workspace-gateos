@@ -26,9 +26,9 @@ public class EmployeeController {
         return ResponseEntity.ok(ApiResponse.success(employeeService.findById(id)));
     }
 
-    @PostMapping("/departments/{departmentId}")
-    public ResponseEntity<ApiResponse<Employee>> create(@PathVariable Long departmentId, @RequestBody Employee employee) {
-        return ResponseEntity.ok(ApiResponse.success(employeeService.create(departmentId, employee)));
+    @PostMapping
+    public ResponseEntity<ApiResponse<Employee>> create(@RequestBody Employee employee) {
+        return ResponseEntity.ok(ApiResponse.success(employeeService.create(employee)));
     }
 
     @DeleteMapping("/{id}")

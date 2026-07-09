@@ -36,7 +36,11 @@ public class AuthService {
             throw new BadCredentialsException("Tên đăng nhập hoặc mật khẩu không đúng.");
         }
 
-        String token = jwtService.generateToken(user.getUsername());
+        org.springframework.security.core.userdetails.UserDetails userDetails = org.springframework.security.core.userdetails.User.withUsername(user.getUsername())
+                .password(user.getPasswordHash())
+                .authorities(java.util.Collections.emptyList())
+                .build();
+        String token = jwtService.generateAccessToken(userDetails);
         return new AuthDto.TokenResponse(token, user.getId(), user.getUsername(), user.getEmail());
     }
 

@@ -9,6 +9,6 @@ import java.util.Optional;
 
 @Repository
 public interface LockerTransactionRepository extends JpaRepository<LockerTransaction, Long> {
-    Optional<LockerTransaction> findByLockerIdAndStatus(Long lockerId, LockerTransaction.LockerTxStatus status);
+    Optional<LockerTransaction> findByLockerIdAndStatus(Long lockerId, LockerTransaction.LockerTransactionStatus status);
     List<LockerTransaction> findByCustomerId(Long customerId);
 }

@@ -27,7 +27,7 @@ public class MembershipController {
     }
 
     @PatchMapping("/{id}/tier")
-    public ResponseEntity<ApiResponse<Membership>> updateTier(@PathVariable Long id, @RequestParam Membership.MembershipTier tier) {
-        return ResponseEntity.ok(ApiResponse.success(membershipService.updateTier(id, tier)));
+    public ResponseEntity<ApiResponse<Membership>> updateTier(@PathVariable Long id, @RequestParam Long tierId) {
+        return ResponseEntity.ok(ApiResponse.success(membershipService.updateTier(id, tierId)));
     }
 }

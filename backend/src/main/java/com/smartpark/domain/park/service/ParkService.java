@@ -54,7 +54,7 @@ public class ParkService {
     @Transactional
     public void softDeletePark(Long id) {
         Park park = findParkById(id);
-        park.setStatus(Park.ParkStatus.INACTIVE);
+        park.setStatus(Park.ParkStatus.CLOSED);
         parkRepository.save(park);
     }
 

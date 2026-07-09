@@ -10,5 +10,5 @@ import java.util.List;
 public interface IncidentRepository extends JpaRepository<Incident, Long> {
     List<Incident> findByZoneId(Long zoneId);
     List<Incident> findByStatus(Incident.IncidentStatus status);
-    List<Incident> findBySeverity(Incident.Severity severity);
+    List<Incident> findBySeverity(Incident.IncidentSeverity severity);
 }
