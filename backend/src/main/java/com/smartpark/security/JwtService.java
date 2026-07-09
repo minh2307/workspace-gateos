@@ -25,13 +25,13 @@ import java.util.function.Function;
 @Slf4j
 public class JwtService {
 
-    @Value("${smartpark.jwt.secret}")
+    @Value("${app.jwt.secret}")
     private String jwtSecret;
 
-    @Value("${smartpark.jwt.access-token-expiration-ms:1800000}")
-    private long accessTokenExpirationMs; // 30 min default
+    @Value("${app.jwt.access-token-expiration:900000}")
+    private long accessTokenExpirationMs; // 15 min default
 
-    @Value("${smartpark.jwt.refresh-token-expiration-ms:604800000}")
+    @Value("${app.jwt.refresh-token-expiration:604800000}")
     private long refreshTokenExpirationMs; // 7 days default
 
     private SecretKey getSigningKey() {
