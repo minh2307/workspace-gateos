@@ -40,8 +40,9 @@ public class AuthService {
                 .password(user.getPasswordHash())
                 .authorities(java.util.Collections.emptyList())
                 .build();
-        String token = jwtService.generateAccessToken(userDetails);
-        return new AuthDto.TokenResponse(token, user.getId(), user.getUsername(), user.getEmail());
+        String accessToken = jwtService.generateAccessToken(userDetails);
+        String refreshToken = jwtService.generateRefreshToken(userDetails);
+        return new AuthDto.TokenResponse(accessToken, refreshToken, user.getId(), user.getUsername(), user.getEmail());
     }
 
     @Transactional
