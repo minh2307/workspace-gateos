@@ -10,6 +10,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
+import java.math.BigDecimal;
+
 @RestController
 @RequestMapping("/api/v1/promotions")
 @RequiredArgsConstructor
@@ -35,5 +37,13 @@ public class PromotionController {
     @PostMapping("/{promotionId}/coupons")
     public ResponseEntity<ApiResponse<Coupon>> createCoupon(@PathVariable Long promotionId, @RequestBody Coupon coupon) {
         return ResponseEntity.ok(ApiResponse.success(promotionService.createCoupon(promotionId, coupon)));
+    }
+
+    @GetMapping("/validate")
+    public ResponseEntity<ApiResponse<BigDecimal>> validateCoupon(
+            @RequestParam String code,
+            @RequestParam Long customerId,
+            @RequestParam BigDecimal orderTotal) {
+        return ResponseEntity.ok(ApiResponse.success(promotionService.validateAndCalculateDiscount(code, customerId, orderTotal)));
     }
 }

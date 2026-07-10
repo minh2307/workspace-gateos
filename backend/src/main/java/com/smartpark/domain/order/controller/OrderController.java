@@ -31,8 +31,13 @@ public class OrderController {
         return ResponseEntity.ok(ApiResponse.success(orderService.findByCode(code)));
     }
 
-    @PatchMapping("/{id}/status")
-    public ResponseEntity<ApiResponse<Order>> updateStatus(@PathVariable Long id, @RequestParam Order.OrderStatus status) {
-        return ResponseEntity.ok(ApiResponse.success(orderService.updateStatus(id, status)));
+    @PostMapping("/code/{code}/confirm-payment")
+    public ResponseEntity<ApiResponse<Order>> confirmPayment(@PathVariable String code) {
+        return ResponseEntity.ok(ApiResponse.success(orderService.confirmPayment(code)));
+    }
+
+    @PostMapping("/code/{code}/cancel")
+    public ResponseEntity<ApiResponse<Order>> cancelOrder(@PathVariable String code) {
+        return ResponseEntity.ok(ApiResponse.success(orderService.cancelOrder(code)));
     }
 }

@@ -1,0 +1,92 @@
+version: '3.8'
+
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    image: smartpark-backend:latest
+    container_name: smartpark-backend
+    ports:
+      - "8080:8080"
+    environment:
+      - SPRING_PROFILES_ACTIVE=prod
+      # Core Database
+      - SPRING_DATASOURCE_URL=${SPRING_DATASOURCE_URL}
+      - SPRING_DATASOURCE_USERNAME=${SPRING_DATASOURCE_USERNAME}
+      - SPRING_DATASOURCE_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
+      # Redis
+      - SPRING_REDIS_HOST=${SPRING_REDIS_HOST}
+      - SPRING_REDIS_PORT=${SPRING_REDIS_PORT}
+      - SPRING_REDIS_PASSWORD=${SPRING_REDIS_PASSWORD}
+      # Security & JWT
+      - JWT_SECRET=${JWT_SECRET}
+      - FRONTEND_URL=${FRONTEND_URL}
+      # External Integrations
+      - VNPAY_TMN_CODE=${VNPAY_TMN_CODE}
+      - VNPAY_HASH_SECRET=${VNPAY_HASH_SECRET}
+      - VNPAY_RETURN_URL=${VNPAY_RETURN_URL}
+      - VNPAY_IPN_URL=${VNPAY_IPN_URL}
+      - MAIL_USERNAME=${MAIL_USERNAME}
+      - MAIL_PASSWORD=${MAIL_PASSWORD}
+      - AI_SERVICE_URL=${AI_SERVICE_URL}
+      - BIGQUERY_ENABLED=${BIGQUERY_ENABLED}
+      - GCP_PROJECT_ID=${GCP_PROJECT_ID}
+      - BIGQUERY_DATASET=${BIGQUERY_DATASET}
+    depends_on:
+      mysql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    networks:
+      - smartpark-net
+    restart: unless-stopped
+
+  mysql:
+    image: mysql:8.0
+    container_name: smartpark-mysql
+    ports:
+      - "3306:3306"
+    environment:
+      - MYSQL_ROOT_PASSWORD=${SPRING_DATASOURCE_PASSWORD}
+      - MYSQL_DATABASE=smartpark_db
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - smartpark-net
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: smartpark-redis
+    ports:
+      - "6379:6379"
+    command: redis-server --requirepass ${SPRING_REDIS_PASSWORD}
+    volumes:
+      - redis_data:/data
+    networks:
+      - smartpark-net
+    restart: unless-stopped
+
+  bigquery-emulator:
+    image: ghcr.io/goccy/bigquery-emulator:latest
+    container_name: smartpark-bq-emulator
+    ports:
+      - "9050:9050"
+    command: --project ${GCP_PROJECT_ID} --dataset ${BIGQUERY_DATASET}
+    networks:
+      - smartpark-net
+    restart: unless-stopped
+
+networks:
+  smartpark-net:
+    driver: bridge
+
+volumes:
+  mysql_data:
+  redis_data:

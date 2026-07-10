@@ -31,4 +31,28 @@ public class AuthController {
     public ResponseEntity<ApiResponse<AuthDto.UserResponse>> me(@AuthenticationPrincipal UserDetails userDetails) {
         return ResponseEntity.ok(ApiResponse.success(authService.getMe(userDetails.getUsername())));
     }
+
+    @PostMapping("/refresh-token")
+    public ResponseEntity<ApiResponse<AuthDto.TokenResponse>> refreshToken(@Valid @RequestBody AuthDto.RefreshTokenRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(authService.refreshToken(request)));
+    }
+
+    @PostMapping("/change-password")
+    public ResponseEntity<ApiResponse<Void>> changePassword(
+            @AuthenticationPrincipal UserDetails userDetails,
+            @Valid @RequestBody AuthDto.ChangePasswordRequest request) {
+        authService.changePassword(userDetails.getUsername(), request);
+        return ResponseEntity.ok(ApiResponse.success(null));
+    }
+
+    @PostMapping("/logout")
+    public ResponseEntity<ApiResponse<Void>> logout(
+            @AuthenticationPrincipal UserDetails userDetails,
+            @RequestHeader("Authorization") String authHeader,
+            @RequestHeader(value = "Device-Id", required = false) String deviceId) {
+        if (authHeader != null && authHeader.startsWith("Bearer ")) {
+            authService.logout(userDetails.getUsername(), authHeader.substring(7), deviceId);
+        }
+        return ResponseEntity.ok(ApiResponse.success(null));
+    }
 }

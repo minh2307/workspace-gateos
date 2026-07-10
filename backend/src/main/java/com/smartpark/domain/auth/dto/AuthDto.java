@@ -3,6 +3,7 @@ package com.smartpark.domain.auth.dto;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import com.smartpark.domain.auth.validation.ValidPassword;
 import lombok.Data;
 
 public class AuthDto {
@@ -13,6 +14,9 @@ public class AuthDto {
         private String username;
         @NotBlank
         private String password;
+        
+        @NotBlank
+        private String deviceId;
     }
 
     @Data
@@ -21,8 +25,25 @@ public class AuthDto {
         private String username;
         @NotBlank @Email
         private String email;
-        @NotBlank @Size(min = 8)
+        @NotBlank @ValidPassword
         private String password;
+    }
+
+    @Data
+    public static class RefreshTokenRequest {
+        @NotBlank
+        private String refreshToken;
+        
+        @NotBlank
+        private String deviceId;
+    }
+
+    @Data
+    public static class ChangePasswordRequest {
+        @NotBlank
+        private String currentPassword;
+        @NotBlank @ValidPassword
+        private String newPassword;
     }
 
     @Data
