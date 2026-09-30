@@ -5,27 +5,39 @@ import com.smartpark.domain.auth.dto.AuthDto;
 import com.smartpark.domain.auth.entity.Role;
 import com.smartpark.domain.auth.entity.User;
 import com.smartpark.domain.auth.repository.UserRepository;
+import com.smartpark.domain.chat.dto.ChatDto;
+import com.smartpark.domain.chat.service.ChatStreamingService;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
+import org.springframework.data.redis.core.ValueOperations;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 import java.util.Date;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.Set;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.when;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.asyncDispatch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
@@ -47,8 +59,11 @@ public class SecurityIntegrationTest {
     @Autowired
     private ObjectMapper objectMapper;
 
-    @Autowired
+    @MockBean
     private StringRedisTemplate redisTemplate;
+
+    @MockBean
+    private ValueOperations<String, String> valueOperations;
 
     @Autowired
     private RateLimitFilter rateLimitFilter;
@@ -56,8 +71,12 @@ public class SecurityIntegrationTest {
     @Autowired
     private JwtService jwtService;
 
+    @MockBean
+    private ChatStreamingService chatStreamingService;
+
     private String adminToken;
     private String customerToken;
+    private final Map<String, String> redisStore = new ConcurrentHashMap<>();
 
     private String generateExpiredToken(String username) {
         String secret = "Test-Secret-Key-Test-Secret-Key-Test-Secret-Key-Test-Secret-Key";
@@ -72,7 +91,21 @@ public class SecurityIntegrationTest {
     @BeforeEach
     void setup() {
         userRepository.deleteAll();
-        redisTemplate.getConnectionFactory().getConnection().serverCommands().flushAll();
+        redisStore.clear();
+        rateLimitFilter.clearLocalBuckets();
+        when(redisTemplate.opsForValue()).thenReturn(valueOperations);
+        when(valueOperations.get(anyString())).thenAnswer(invocation -> redisStore.get(invocation.getArgument(0)));
+        doAnswer(invocation -> {
+            redisStore.put(invocation.getArgument(0), invocation.getArgument(1));
+            return null;
+        }).when(valueOperations).set(anyString(), anyString());
+        doAnswer(invocation -> {
+            redisStore.put(invocation.getArgument(0), invocation.getArgument(1));
+            return null;
+        }).when(valueOperations).set(anyString(), anyString(), anyLong(), any(java.util.concurrent.TimeUnit.class));
+        when(redisTemplate.hasKey(anyString())).thenAnswer(invocation -> redisStore.containsKey(invocation.getArgument(0)));
+        when(redisTemplate.delete(anyString())).thenAnswer(invocation -> redisStore.remove(invocation.getArgument(0)) != null);
+        when(redisTemplate.keys(anyString())).thenReturn(Set.of());
 
         User user = User.builder()
                 .username("testuser")
@@ -204,6 +237,35 @@ public class SecurityIntegrationTest {
         mockMvc.perform(post("/api/v1/payments/refunds/1/approve")
                         .header("Authorization", "Bearer " + customerToken))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void authenticatedSseAsyncDispatchCompletesWithoutSecondAuthorizationChallenge() throws Exception {
+        when(chatStreamingService.stream(any(ChatDto.Request.class))).thenAnswer(invocation -> {
+            SseEmitter emitter = new SseEmitter(5_000L);
+            new Thread(() -> {
+                try {
+                    Thread.sleep(25);
+                    emitter.send(SseEmitter.event().name("complete").data(Map.of("answer", "ok")));
+                    emitter.complete();
+                } catch (Exception failure) {
+                    emitter.completeWithError(failure);
+                }
+            }, "security-sse-test").start();
+            return emitter;
+        });
+
+        var initial = mockMvc.perform(post("/api/v1/chat/stream")
+                        .header("Authorization", "Bearer " + customerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .accept(MediaType.TEXT_EVENT_STREAM)
+                        .content("{\"mode\":\"CUSTOMER\",\"question\":\"Giờ mở cửa?\"}"))
+                .andExpect(request().asyncStarted())
+                .andReturn();
+
+        mockMvc.perform(asyncDispatch(initial))
+                .andExpect(status().isOk())
+                .andExpect(content().string(org.hamcrest.Matchers.containsString("event:complete")));
     }
 
     @Test

@@ -27,10 +27,14 @@ public class Order {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "customer_id", nullable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private Customer customer;
 
     @Column(name = "order_code", unique = true, nullable = false, length = 50)
     private String orderCode;
+
+    @Column(name = "checkout_idempotency_key", length = 100)
+    private String checkoutIdempotencyKey;
 
     @Column(name = "subtotal", precision = 15, scale = 2)
     private BigDecimal subtotal;
@@ -64,5 +68,5 @@ public class Order {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
-    public enum OrderStatus { PENDING, CONFIRMED, PAID, CANCELLED, REFUNDED }
+    public enum OrderStatus { PENDING, PENDING_PAYMENT, CONFIRMED, PAID, CANCELLED, EXPIRED, REFUND_REQUESTED, REFUNDED }
 }

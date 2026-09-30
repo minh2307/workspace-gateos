@@ -8,6 +8,12 @@ import java.util.Optional;
 
 @Repository
 public interface MembershipRepository extends JpaRepository<Membership, Long> {
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "tier")
+    Optional<Membership> findById(Long id);
     Optional<Membership> findByCustomerId(Long customerId);
     Optional<Membership> findByMembershipCode(String membershipCode);
+
+    @org.springframework.data.jpa.repository.Query("SELECT m FROM Membership m WHERE m.id = :id AND m.customer.userId = :userId")
+    @org.springframework.data.jpa.repository.EntityGraph(attributePaths = "tier")
+    Optional<Membership> findByIdAndCustomerUserId(Long id, Long userId);
 }

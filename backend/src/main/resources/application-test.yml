@@ -1,0 +1,72 @@
+spring:
+  kafka:
+    listener:
+      auto-startup: false
+    admin:
+      fail-fast: false
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1;DB_CLOSE_ON_EXIT=FALSE;MODE=MySQL
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    show-sql: false
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+        format_sql: false
+
+  # Production migrations retain their original MySQL checksums. H2 creates the
+  # entity schema for tests because it does not accept MySQL multi-column ALTER.
+  flyway:
+    enabled: false
+
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+app:
+  cors:
+    allowed-origins: http://localhost:3000
+  jwt:
+    secret: Test-Secret-Key-Test-Secret-Key-Test-Secret-Key-Test-Secret-Key
+    access-token-expiration: 900000
+    refresh-token-expiration: 604800000
+  payos:
+    client-id: test-client
+    api-key: test-api-key
+    checksum-key: test-checksum-key
+    return-url: http://localhost:3000/payment/result
+    cancel-url: http://localhost:3000/payment/cancel
+  ai:
+    base-url: http://localhost:8000
+    timeout-seconds: 5
+smartpark:
+  analytics:
+    datasource:
+      url: jdbc:h2:mem:analyticsdb;MODE=PostgreSQL;DB_CLOSE_DELAY=-1
+      username: sa
+      password:
+      maximum-pool-size: 2
+  forecast:
+    enabled: true
+    worker-poll-delay-ms: 3600000
+    gemini:
+      api-key: test-key
+      base-url: http://localhost:65534/v1beta
+      model: gemini-test
+  chat:
+    enabled: true
+    gemini:
+      api-key: test-key
+      base-url: http://localhost:65534/v1beta
+      model: gemini-test
+  outbox:
+    enabled: false
+  notification:
+    email:
+      enabled: false

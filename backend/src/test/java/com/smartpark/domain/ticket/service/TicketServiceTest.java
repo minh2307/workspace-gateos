@@ -12,6 +12,8 @@ import com.smartpark.domain.ticket.entity.TicketType;
 import com.smartpark.domain.ticket.repository.CheckInRepository;
 import com.smartpark.domain.ticket.repository.TicketRepository;
 import com.smartpark.domain.ticket.repository.TicketTypeRepository;
+import com.smartpark.security.CurrentUserService;
+import com.smartpark.security.ParkAuthorizationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -42,6 +44,10 @@ public class TicketServiceTest {
     private NotificationRepository notificationRepository;
     @Mock
     private AnalyticsEventPublisher analyticsEventPublisher;
+    @Mock
+    private CurrentUserService currentUserService;
+    @Mock
+    private ParkAuthorizationService parkAuthorizationService;
 
     @InjectMocks
     private TicketService ticketService;

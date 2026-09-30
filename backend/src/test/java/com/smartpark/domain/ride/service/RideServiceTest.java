@@ -5,6 +5,7 @@ import com.smartpark.common.exception.ResourceNotFoundException;
 import com.smartpark.domain.bi.entity.AnalyticsEvent;
 import com.smartpark.domain.bi.service.AnalyticsEventPublisher;
 import com.smartpark.domain.park.entity.Zone;
+import com.smartpark.domain.park.entity.Park;
 import com.smartpark.domain.park.repository.ZoneRepository;
 import com.smartpark.domain.ride.entity.Ride;
 import com.smartpark.domain.ride.entity.RideCapacity;
@@ -14,6 +15,8 @@ import com.smartpark.domain.ride.repository.RideCapacityRepository;
 import com.smartpark.domain.ride.repository.RideMaintenanceRepository;
 import com.smartpark.domain.ride.repository.RideRepository;
 import com.smartpark.domain.ride.repository.RideScheduleRepository;
+import com.smartpark.security.CurrentUserService;
+import com.smartpark.security.ParkAuthorizationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -45,6 +48,8 @@ class RideServiceTest {
     @Mock private RideMaintenanceRepository maintenanceRepository;
     @Mock private RideCapacityRepository capacityRepository;
     @Mock private AnalyticsEventPublisher analyticsEventPublisher;
+    @Mock private CurrentUserService currentUserService;
+    @Mock private ParkAuthorizationService parkAuthorizationService;
 
     @InjectMocks
     private RideService rideService;
@@ -57,6 +62,7 @@ class RideServiceTest {
         zone = new Zone();
         zone.setId(1L);
         zone.setName("Zone A");
+        zone.setPark(Park.builder().id(1L).build());
 
         ride = new Ride();
         ride.setId(1L);

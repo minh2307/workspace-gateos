@@ -1,106 +1,59 @@
 package com.smartpark.domain.bi.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.smartpark.domain.bi.entity.AnalyticsEvent;
-import com.smartpark.domain.bi.event.DomainAnalyticsEvent;
-import com.smartpark.domain.bi.repository.AnalyticsEventRepository;
+import com.smartpark.event.EventTopics;
+import com.smartpark.event.outbox.OutboxService;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
-import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Component;
-import org.springframework.transaction.event.TransactionPhase;
-import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.UUID;
 
-/**
- * Central analytics publisher.
- *
- * Usage in services:
- *   analyticsPublisher.publish(AnalyticsEvent.EventType.BOOKING_CREATED, userId, "Booking", bookingId, amount, Map.of("coupon", code));
- *
- * Uses @TransactionalEventListener(AFTER_COMMIT) to ensure events are only
- * persisted once the parent business transaction has successfully committed.
- */
+/** Adapter that preserves existing callers while routing every event through Kafka's transactional outbox. */
 @Component
 @RequiredArgsConstructor
-@Slf4j
 public class AnalyticsEventPublisher {
+    private final OutboxService outbox;
 
-    private final ApplicationEventPublisher applicationEventPublisher;
-    private final AnalyticsEventRepository analyticsEventRepository;
-    private final ObjectMapper objectMapper;
-
-    /**
-     * Publish an analytics event. Call from within an active transaction.
-     * The event will be saved to DB only after the outer transaction commits.
-     */
     public void publish(AnalyticsEvent.EventType eventType,
                         Long userId,
                         String resourceType,
                         Long resourceId,
                         BigDecimal amount,
                         Map<String, Object> metadata) {
-        UUID eventId = UUID.randomUUID();
-        String metaJson = null;
-        if (metadata != null && !metadata.isEmpty()) {
-            if (metadata.containsKey("eventId")) {
-                try {
-                    eventId = UUID.fromString(metadata.get("eventId").toString());
-                } catch (IllegalArgumentException e) {
-                    log.warn("[ANALYTICS] Invalid eventId format: {}", metadata.get("eventId"));
-                }
-            }
-            try {
-                metaJson = objectMapper.writeValueAsString(metadata);
-            } catch (JsonProcessingException e) {
-                log.warn("[ANALYTICS] Failed to serialize metadata for event {}: {}", eventType, e.getMessage());
-            }
-        }
-
-        AnalyticsEvent event = AnalyticsEvent.builder()
-                .eventId(eventId)
-                .eventType(eventType)
-                .userId(userId)
-                .resourceType(resourceType)
-                .resourceId(resourceId)
-                .amount(amount)
-                .metadata(metaJson)
-                .synced(false)
-                .retryCount(0)
-                .build();
-
-        applicationEventPublisher.publishEvent(new DomainAnalyticsEvent(this, event));
+        Route route = route(eventType);
+        Map<String,Object> payload = new LinkedHashMap<>();
+        payload.put("customerId", userId);
+        payload.put("resourceType", resourceType);
+        payload.put("resourceId", resourceId);
+        if (amount != null) payload.put("amount", amount);
+        if (metadata != null) payload.putAll(metadata);
+        payload.put("occurredAt", LocalDateTime.now().toString());
+        outbox.append(route.topic(), route.eventType(), resourceType,
+                resourceId == null ? "system" : resourceId, payload);
     }
 
-    /**
-     * Convenience overload without amount and metadata.
-     */
     public void publish(AnalyticsEvent.EventType eventType, Long userId, String resourceType, Long resourceId) {
         publish(eventType, userId, resourceType, resourceId, null, null);
     }
 
-    /**
-     * Fires AFTER the outer transaction commits — guarantees data is saved before event is persisted.
-     * If BigQuery or this listener fails, the business transaction is NOT rolled back.
-     */
-    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void handleEvent(DomainAnalyticsEvent domainEvent) {
-        try {
-            analyticsEventRepository.save(domainEvent.getAnalyticsEvent());
-            log.debug("[ANALYTICS] Event saved: type={} resourceId={}",
-                    domainEvent.getAnalyticsEvent().getEventType(),
-                    domainEvent.getAnalyticsEvent().getResourceId());
-        } catch (org.springframework.dao.DataIntegrityViolationException e) {
-            log.warn("[ANALYTICS] Duplicate event ignored: type={} resourceId={}", 
-                    domainEvent.getAnalyticsEvent().getEventType(), 
-                    domainEvent.getAnalyticsEvent().getResourceId());
-        } catch (Exception e) {
-            // Non-critical — do not propagate. The business transaction already committed.
-            log.error("[ANALYTICS] Failed to save analytics event: {}", e.getMessage());
-        }
+    private Route route(AnalyticsEvent.EventType type) {
+        return switch (type) {
+            case PAYMENT_COMPLETED -> new Route(EventTopics.PAYMENT_SUCCESS, "payment.success");
+            case TICKET_PURCHASED -> new Route(EventTopics.TICKET_ISSUED, "ticket.issued");
+            case CHECK_IN -> new Route(EventTopics.TICKET_USED, "ticket.used");
+            case BOOKING_CANCELLED -> new Route(EventTopics.ORDER_CANCELLED, "order.cancelled");
+            case BOOKING_EXPIRED -> new Route(EventTopics.RESERVATION_EXPIRED, "reservation.expired");
+            case BOOKING_CREATED -> new Route(EventTopics.ANALYTICS_ORDER, "order.created");
+            case RIDE_USED -> new Route(EventTopics.ANALYTICS_ORDER, "attraction.used");
+            case REFUND_ISSUED -> new Route(EventTopics.ANALYTICS_ORDER, "refund.issued");
+            case MEMBERSHIP_UPGRADED -> new Route(EventTopics.ANALYTICS_ORDER, "customer.segment.changed");
+            case COUPON_USED -> new Route(EventTopics.ANALYTICS_ORDER, "coupon.used");
+            case PAYMENT_FAILED -> new Route(EventTopics.ANALYTICS_ORDER, "payment.failed");
+        };
     }
+
+    private record Route(String topic, String eventType) {}
 }

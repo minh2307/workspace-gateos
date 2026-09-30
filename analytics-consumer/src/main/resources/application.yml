@@ -1,0 +1,60 @@
+server:
+  port: ${ANALYTICS_SERVER_PORT:8082}
+
+spring:
+  application:
+    name: smartpark-analytics-consumer
+  datasource:
+    url: ${ANALYTICS_DATASOURCE_URL:jdbc:postgresql://localhost:5433/smartpark_analytics?currentSchema=analytics}
+    username: ${ANALYTICS_DATASOURCE_USERNAME:smartpark_analytics}
+    password: ${ANALYTICS_DATASOURCE_PASSWORD:smartpark_analytics_local}
+    driver-class-name: org.postgresql.Driver
+    hikari:
+      maximum-pool-size: ${ANALYTICS_DB_POOL_SIZE:10}
+      minimum-idle: 2
+      connection-timeout: 10000
+  flyway:
+    enabled: true
+    schemas: analytics
+    default-schema: analytics
+    create-schemas: true
+    locations: classpath:db/migration
+    validate-migration-naming: true
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    admin:
+      fail-fast: true
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        isolation.level: read_committed
+        max.poll.records: 100
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+    listener:
+      ack-mode: record
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics,prometheus
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      show-details: always
+  metrics:
+    tags:
+      application: smartpark-analytics-consumer
+
+smartpark:
+  analytics:
+    lag-poll-delay-ms: ${ANALYTICS_LAG_POLL_DELAY_MS:10000}

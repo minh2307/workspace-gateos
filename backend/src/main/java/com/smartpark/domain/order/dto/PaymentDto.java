@@ -3,6 +3,8 @@ package com.smartpark.domain.order.dto;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
 
 public class PaymentDto {
 
@@ -12,23 +14,26 @@ public class PaymentDto {
         private String orderCode;
 
         @NotBlank
-        private String paymentMethodCode; // e.g. VNPAY, MOMO
+        private String paymentMethodCode; // PAYOS
     }
 
     @Data
     public static class PaymentResponse {
         private String paymentUrl;
+        private String checkoutUrl;
+        private Long paymentId;
+        private String paymentCode;
+        private Long orderCode;
+        private String paymentLinkId;
+        private String qrCode;
+        private String status;
+        private BigDecimal amount;
+        private String currency;
+        private String description;
+        private LocalDateTime expiresAt;
+        private Account account;
     }
 
-    @Data
-    public static class VNPayIpnRequest {
-        private String vnp_TxnRef;
-        private String vnp_Amount;
-        private String vnp_OrderInfo;
-        private String vnp_ResponseCode;
-        private String vnp_TransactionNo;
-        private String vnp_BankCode;
-        private String vnp_PayDate;
-        private String vnp_SecureHash;
+    public record Account(String bin, String accountNumber, String accountName) {
     }
 }

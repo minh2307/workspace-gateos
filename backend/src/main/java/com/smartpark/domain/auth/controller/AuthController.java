@@ -9,6 +9,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.web.bind.annotation.*;
+import jakarta.servlet.http.HttpServletRequest;
 
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -25,6 +26,32 @@ public class AuthController {
     @PostMapping("/register")
     public ResponseEntity<ApiResponse<AuthDto.UserResponse>> register(@Valid @RequestBody AuthDto.RegisterRequest request) {
         return ResponseEntity.ok(ApiResponse.success(authService.register(request)));
+    }
+
+    @PostMapping("/forgot-password/request")
+    public ResponseEntity<ApiResponse<Void>> requestForgotPasswordOtp(@Valid @RequestBody AuthDto.ForgotPasswordRequest request,
+                                                                       HttpServletRequest httpRequest) {
+        authService.requestPasswordResetOtp(request, httpRequest.getRemoteAddr());
+        return ResponseEntity.ok(ApiResponse.success("Nếu email hợp lệ và tồn tại trong hệ thống, mã xác nhận sẽ được gửi.", null));
+    }
+
+    @PostMapping("/forgot-password/resend")
+    public ResponseEntity<ApiResponse<Void>> resendForgotPasswordOtp(@Valid @RequestBody AuthDto.ForgotPasswordRequest request,
+                                                                      HttpServletRequest httpRequest) {
+        authService.resendPasswordResetOtp(request, httpRequest.getRemoteAddr());
+        return ResponseEntity.ok(ApiResponse.success("Nếu email hợp lệ và tồn tại trong hệ thống, mã xác nhận sẽ được gửi.", null));
+    }
+
+    @PostMapping("/forgot-password/verify")
+    public ResponseEntity<ApiResponse<AuthDto.ForgotPasswordVerifyResponse>> verifyForgotPasswordOtp(
+            @Valid @RequestBody AuthDto.VerifyForgotPasswordOtpRequest request) {
+        return ResponseEntity.ok(ApiResponse.success(authService.verifyPasswordResetOtp(request)));
+    }
+
+    @PostMapping("/forgot-password/reset")
+    public ResponseEntity<ApiResponse<Void>> resetPassword(@Valid @RequestBody AuthDto.ResetPasswordRequest request) {
+        authService.resetPassword(request);
+        return ResponseEntity.ok(ApiResponse.success(null));
     }
 
     @GetMapping("/me")

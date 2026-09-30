@@ -15,6 +15,7 @@ import com.smartpark.domain.ticket.entity.TicketType;
 import com.smartpark.domain.ticket.repository.TicketRepository;
 import com.smartpark.domain.ticket.repository.TicketTypeRepository;
 import com.smartpark.domain.ticket.service.TicketService;
+import com.smartpark.security.CurrentUserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -61,6 +62,8 @@ public class BookingServiceTest {
 
     @Mock
     private AnalyticsEventPublisher analyticsEventPublisher;
+    @Mock
+    private CurrentUserService currentUserService;
 
     @InjectMocks
     private BookingService bookingService;
@@ -70,6 +73,7 @@ public class BookingServiceTest {
 
     @BeforeEach
     void setup() {
+        lenient().when(currentUserService.isCustomer()).thenReturn(false);
         mockCustomer = Customer.builder().id(1L).build();
         mockTicketType = TicketType.builder()
                 .id(1L)

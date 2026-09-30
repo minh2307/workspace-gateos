@@ -28,7 +28,7 @@ public class AuditLog {
     private Long userId;
 
     /** Loại hành động: CREATE, UPDATE, DELETE */
-    @Column(nullable = false, length = 20)
+    @Column(nullable = false, length = 50)
     private String action;
 
     /** Tên bảng bị tác động */

@@ -11,6 +11,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import com.smartpark.security.CurrentUserService;
 
 @RestController
 @RequestMapping("/api/v1/promotions")
@@ -18,6 +19,7 @@ import java.math.BigDecimal;
 public class PromotionController {
 
     private final PromotionService promotionService;
+    private final CurrentUserService currentUserService;
 
     @GetMapping
     public ResponseEntity<ApiResponse<Page<Promotion>>> findAllPromotions(Pageable pageable) {
@@ -40,10 +42,11 @@ public class PromotionController {
     }
 
     @GetMapping("/validate")
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('CUSTOMER')")
     public ResponseEntity<ApiResponse<BigDecimal>> validateCoupon(
             @RequestParam String code,
-            @RequestParam Long customerId,
             @RequestParam BigDecimal orderTotal) {
-        return ResponseEntity.ok(ApiResponse.success(promotionService.validateAndCalculateDiscount(code, customerId, orderTotal)));
+        return ResponseEntity.ok(ApiResponse.success(promotionService.validateAndCalculateDiscount(
+                code, currentUserService.currentCustomerId(), orderTotal)));
     }
 }

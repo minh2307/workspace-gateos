@@ -3,6 +3,8 @@ package com.smartpark.domain.customer.service;
 import com.smartpark.common.exception.BusinessException;
 import com.smartpark.domain.customer.entity.Customer;
 import com.smartpark.domain.customer.repository.CustomerRepository;
+import com.smartpark.security.CurrentUserService;
+import com.smartpark.common.exception.ResourceNotFoundException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -14,6 +16,24 @@ import org.springframework.transaction.annotation.Transactional;
 public class CustomerService {
 
     private final CustomerRepository customerRepository;
+    private final CurrentUserService currentUserService;
+
+    @Transactional(readOnly = true)
+    public Customer findCurrent() {
+        return customerRepository.findByUserId(currentUserService.currentUserId())
+                .orElseThrow(() -> new ResourceNotFoundException("Customer", currentUserService.currentUserId()));
+    }
+
+    @Transactional
+    public Customer updateCurrent(Customer updated) {
+        Customer current = findCurrent();
+        current.setFullName(updated.getFullName());
+        current.setPhone(updated.getPhone());
+        current.setAddress(updated.getAddress());
+        current.setGender(updated.getGender());
+        current.setBirthDate(updated.getBirthDate());
+        return customerRepository.save(current);
+    }
 
     @Transactional(readOnly = true)
     public Page<Customer> findAll(Pageable pageable) {

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 720" role="img" aria-labelledby="title description">
+  <title id="title">SmartPark development catalogue placeholder</title>
+  <desc id="description">Abstract green landscape used when development catalogue media is not bundled.</desc>
+  <rect width="1200" height="720" fill="#edf4ee"/>
+  <circle cx="1025" cy="126" r="58" fill="#d5e5d7"/>
+  <path d="M0 468 260 292l194 132 167-214 242 224 159-118 178 126v278H0Z" fill="#c5d9c8"/>
+  <path d="M0 548 255 405l209 111 174-152 236 170 174-98 152 86v198H0Z" fill="#89ad91"/>
+  <path d="M0 626c164-67 337-71 520-12 190 61 411 60 680-5v111H0Z" fill="#315d3a"/>
+  <g fill="none" stroke="#315d3a" stroke-width="18" stroke-linecap="round">
+    <circle cx="190" cy="188" r="88"/>
+    <path d="M190 100v176M102 188h176M128 126l124 124M252 126 128 250M190 276v78"/>
+  </g>
+  <text x="338" y="174" fill="#21452a" font-family="Arial, sans-serif" font-size="54" font-weight="700">SMARTPARK</text>
+  <text x="340" y="226" fill="#55735b" font-family="Arial, sans-serif" font-size="24" letter-spacing="4">DEVELOPMENT CATALOGUE</text>
+</svg>

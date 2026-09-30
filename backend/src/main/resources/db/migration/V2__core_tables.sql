@@ -1,14 +1,3 @@
-create table parking_lots (
-        occupied_spaces integer not null,
-        total_spaces integer not null,
-        created_at datetime(6),
-        id bigint not null auto_increment,
-        park_id bigint not null,
-        name varchar(150) not null,
-        status enum ('ACTIVE','CLOSED','FULL') not null,
-        primary key (id)
-    ) engine=InnoDB;
-
 create table parks (
         close_time time(6),
         max_capacity integer,

@@ -1,24 +1,3 @@
-create table locker_transactions (
-        amount_paid decimal(15,2),
-        customer_id bigint not null,
-        end_time datetime(6),
-        id bigint not null auto_increment,
-        locker_id bigint not null,
-        start_time datetime(6) not null,
-        status enum ('ACTIVE','COMPLETED','OVERDUE') not null,
-        primary key (id)
-    ) engine=InnoDB;
-
-create table lockers (
-        created_at datetime(6),
-        id bigint not null auto_increment,
-        zone_id bigint not null,
-        locker_code varchar(20) not null,
-        size enum ('LARGE','MEDIUM','SMALL') not null,
-        status enum ('AVAILABLE','OCCUPIED','OUT_OF_ORDER') not null,
-        primary key (id)
-    ) engine=InnoDB;
-
 create table ride_capacities (
         booked_count integer not null,
         current_waiting_count integer not null,
@@ -93,9 +72,6 @@ create table rides (
         status enum ('ACTIVE','CLOSED','MAINTENANCE','TEMPORARY_STOP') not null,
         primary key (id)
     ) engine=InnoDB;
-
-alter table lockers 
-       add constraint UKgu096yvi6nvupc0pgi5ceqfg4 unique (locker_code);
 
 alter table rides 
        add constraint UKrcmh0858jce0afm1e175ky7nn unique (code);

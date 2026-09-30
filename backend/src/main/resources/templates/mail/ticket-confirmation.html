@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vé SmartPark của bạn</title>
+  <style>
+    body{margin:0;background:#f3f7f6;color:#173638;font-family:Arial,sans-serif}.wrap{max-width:680px;margin:0 auto;padding:24px 12px}.panel{background:#fff;border:1px solid #d8e5e2;border-radius:16px;padding:28px}.ticket{display:flex;align-items:center;justify-content:space-between;gap:20px;border-top:1px solid #d8e5e2;padding:22px 0}.ticket img{display:block;max-width:220px;height:auto}.button{display:inline-block;background:#008c95;color:#fff!important;text-decoration:none;padding:12px 18px;border-radius:9px;font-weight:700;margin:4px}code{word-break:break-all}@media(max-width:520px){.panel{padding:20px}.ticket{display:block}.ticket img{margin:16px auto 0;width:200px}.button{display:block;text-align:center;margin:8px 0}}
+  </style>
+</head>
+<body><main class="wrap"><section class="panel">
+  <p style="margin:0 0 8px;color:#168454;font-weight:700">ĐÃ THANH TOÁN · {{ticketCount}} VÉ</p>
+  <h1 style="margin:0 0 18px">Đặt vé thành công</h1>
+  <p>Xin chào {{customerName}},</p>
+  <p>Đơn <strong>{{orderCode}}</strong> đã được thanh toán thành công lúc {{paymentTime}}.</p>
+  <p><strong>Tổng tiền:</strong> {{total}}<br><strong>Trạng thái:</strong> {{paymentStatus}}</p>
+  {{ticketCardsHtml}}
+  <p>Xuất trình đúng QR check-in của từng vé tại cổng. Không chia sẻ mã vé cho người khác.</p>
+  <p><a class="button" href="{{ticketsUrl}}">Xem vé</a><a class="button" href="{{orderUrl}}">Xem đơn hàng</a></p>
+  <p style="font-size:14px;color:#587173">Hỗ trợ: {{supportEmail}}</p>
+</section></main></body>
+</html>

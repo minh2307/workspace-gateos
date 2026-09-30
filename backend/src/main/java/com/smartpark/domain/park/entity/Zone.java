@@ -21,6 +21,7 @@ public class Zone {
     /** BR-ZONE-01: must belong to a park */
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "park_id", nullable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private Park park;
 
     @Column(nullable = false, length = 100)

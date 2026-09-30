@@ -1,0 +1,3 @@
+*
+!target/analytics-consumer-*.jar
+!Dockerfile

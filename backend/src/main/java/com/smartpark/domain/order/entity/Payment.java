@@ -28,15 +28,32 @@ public class Payment {
     @JoinColumn(name = "payment_method_id", nullable = false)
     private PaymentMethod paymentMethod;
 
+    @Column(length = 20) private String provider;
+    @Column(name = "payment_code", length = 50) private String paymentCode;
+    @Column(name = "payos_order_code") private Long payosOrderCode;
+    @Column(name = "payment_link_id", length = 100) private String paymentLinkId;
+    @Column(name = "checkout_url", length = 500) private String checkoutUrl;
+    @Column(name = "qr_code", length = 4096) private String qrCode;
+    @Column(name = "payment_description", length = 25) private String paymentDescription;
+    @Column(name = "recipient_bin", length = 20) private String recipientBin;
+    @Column(name = "recipient_account_number", length = 50) private String recipientAccountNumber;
+    @Column(name = "recipient_account_name", length = 255) private String recipientAccountName;
+
     /**
-     * Mã tham chiếu giao dịch từ cổng thanh toán (VNPay/MoMo transaction ID).
+     * Mã tham chiếu giao dịch từ cổng thanh toán.
      * BR-PAY-01: dùng để đối soát checksum webhook.
      */
     @Column(name = "transaction_reference", length = 100)
     private String transactionReference;
 
+    @Column(name = "provider_transaction_id", length = 100)
+    private String providerTransactionId;
+
     @Column(nullable = false, precision = 15, scale = 2)
     private BigDecimal amount;
+
+    @Column(nullable = false, length = 3) @Builder.Default
+    private String currency = "VND";
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
@@ -46,5 +63,8 @@ public class Payment {
     @Column(name = "payment_time")
     private LocalDateTime paymentTime;
 
-    public enum PaymentStatus { PENDING, SUCCESS, FAILED, CANCELLED, REFUNDED }
+    @Column(name = "expires_at")
+    private LocalDateTime expiresAt;
+
+    public enum PaymentStatus { PENDING, PROCESSING, SUCCESS, FAILED, EXPIRED, CANCELLED, REFUNDED, MANUAL_REVIEW }
 }

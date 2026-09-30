@@ -1,0 +1,15 @@
+SMARTPARK — ĐẶT VÉ THÀNH CÔNG
+
+Xin chào {{customerName}},
+
+Đơn {{orderCode}} đã được thanh toán thành công lúc {{paymentTime}}.
+Tổng tiền: {{total}}
+Trạng thái: {{paymentStatus}}
+Số vé: {{ticketCount}}
+
+{{ticketLines}}
+
+Xuất trình đúng mã/QR check-in của từng vé tại cổng. Không chia sẻ mã vé cho người khác.
+Xem vé: {{ticketsUrl}}
+Xem đơn hàng: {{orderUrl}}
+Hỗ trợ: {{supportEmail}}

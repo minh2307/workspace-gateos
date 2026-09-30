@@ -23,6 +23,8 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import com.smartpark.security.CurrentUserService;
+import com.smartpark.security.ParkAuthorizationService;
 
 import java.time.LocalDate;
 import java.time.LocalDateTime;
@@ -49,22 +51,54 @@ public class TicketService {
     private final CheckInRepository checkInRepository;
     private final NotificationRepository notificationRepository;
     private final AnalyticsEventPublisher analyticsEventPublisher;
+    private final CurrentUserService currentUserService;
+    private final ParkAuthorizationService parkAuthorizationService;
 
     // ─────────────────────────────── QUERIES ───────────────────────────────
 
     @Transactional(readOnly = true)
     public Page<Ticket> findAll(Pageable pageable) {
+        if (currentUserService.isCustomer()) {
+            return ticketRepository.findByCustomerId(currentUserService.currentCustomerId(), pageable);
+        }
+        if (currentUserService.isEmployee()) {
+            return ticketRepository.findByParkIds(parkAuthorizationService.currentEmployeeParkIds(), pageable);
+        }
         return ticketRepository.findAll(pageable);
     }
 
     @Transactional(readOnly = true)
+    public Page<CheckIn> checkInHistory(Pageable pageable) {
+        if (currentUserService.isEmployee()) {
+            return checkInRepository.findByTicketTicketTypeParkIdIn(parkAuthorizationService.currentEmployeeParkIds(), pageable);
+        }
+        return checkInRepository.findAll(pageable);
+    }
+
+    @Transactional(readOnly = true)
     public Ticket findById(Long id) {
+        if (currentUserService.isCustomer()) {
+            return ticketRepository.findByIdAndCustomerUserId(id, currentUserService.currentUserId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Ticket", id));
+        }
+        if (currentUserService.isEmployee()) {
+            return ticketRepository.findByIdAndParkIds(id, parkAuthorizationService.currentEmployeeParkIds())
+                    .orElseThrow(() -> new ResourceNotFoundException("Ticket", id));
+        }
         return ticketRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", id));
     }
 
     @Transactional(readOnly = true)
     public Ticket findByCode(String code) {
+        if (currentUserService.isCustomer()) {
+            return ticketRepository.findByTicketCodeAndCustomerUserId(code, currentUserService.currentUserId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Ticket", code));
+        }
+        if (currentUserService.isEmployee()) {
+            return ticketRepository.findByTicketCodeAndParkIds(code, parkAuthorizationService.currentEmployeeParkIds())
+                    .orElseThrow(() -> new ResourceNotFoundException("Ticket", code));
+        }
         return ticketRepository.findByTicketCode(code)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", code));
     }
@@ -72,6 +106,17 @@ public class TicketService {
     @Transactional(readOnly = true)
     public Page<Ticket> findByCustomer(Long customerId, Pageable pageable) {
         return ticketRepository.findByCustomerId(customerId, pageable);
+    }
+
+    @Transactional(readOnly = true)
+    public List<Ticket> findByOrderCode(String orderCode) {
+        if (currentUserService.isCustomer()) {
+            return ticketRepository.findByOrderCodeAndCustomerUserId(orderCode, currentUserService.currentUserId());
+        }
+        if (currentUserService.isEmployee()) {
+            return ticketRepository.findByOrderCodeAndParkIds(orderCode, parkAuthorizationService.currentEmployeeParkIds());
+        }
+        return ticketRepository.findByOrderCode(orderCode);
     }
 
     // ─────────────────────────── TICKET FLOW ──────────────────────────────
@@ -195,7 +240,11 @@ public class TicketService {
     @Transactional
     public CheckIn checkIn(String ticketCode) {
         // Pessimistic write lock để tránh double scan
-        Ticket ticket = ticketRepository.findByTicketCodeForUpdate(ticketCode)
+        Ticket ticket = currentUserService.isEmployee()
+                ? ticketRepository.findByTicketCodeAndParkIdsForUpdate(
+                        ticketCode, parkAuthorizationService.currentEmployeeParkIds())
+                    .orElseThrow(() -> new ResourceNotFoundException("Ticket", ticketCode))
+                : ticketRepository.findByTicketCodeForUpdate(ticketCode)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket", ticketCode));
 
         // State validation

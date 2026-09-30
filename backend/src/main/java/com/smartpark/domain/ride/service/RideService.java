@@ -16,6 +16,8 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import com.smartpark.domain.bi.entity.AnalyticsEvent;
 import com.smartpark.domain.bi.service.AnalyticsEventPublisher;
+import com.smartpark.security.CurrentUserService;
+import com.smartpark.security.ParkAuthorizationService;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -40,14 +42,23 @@ public class RideService {
     private final RideMaintenanceRepository maintenanceRepository;
     private final RideCapacityRepository capacityRepository;
     private final AnalyticsEventPublisher analyticsEventPublisher;
+    private final CurrentUserService currentUserService;
+    private final ParkAuthorizationService parkAuthorizationService;
 
     @Transactional(readOnly = true)
     public Page<Ride> findAll(Pageable pageable) {
+        if (currentUserService.isEmployee()) {
+            return rideRepository.findByZoneParkIdIn(parkAuthorizationService.currentEmployeeParkIds(), pageable);
+        }
         return rideRepository.findAll(pageable);
     }
 
     @Transactional(readOnly = true)
     public Ride findById(Long id) {
+        if (currentUserService.isEmployee()) {
+            return rideRepository.findByIdAndZoneParkIdIn(id, parkAuthorizationService.currentEmployeeParkIds())
+                    .orElseThrow(() -> new ResourceNotFoundException("Ride", id));
+        }
         return rideRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Ride", id));
     }
@@ -56,6 +67,7 @@ public class RideService {
     public Ride create(Long zoneId, Ride ride) {
         Zone zone = zoneRepository.findById(zoneId)
                 .orElseThrow(() -> new ResourceNotFoundException("Zone", zoneId));
+        parkAuthorizationService.requireCurrentEmployeeAccessToPark(zone.getPark().getId());
         if (rideRepository.existsByCode(ride.getCode())) {
             throw new BusinessException("Mã trò chơi '" + ride.getCode() + "' đã tồn tại.");
         }

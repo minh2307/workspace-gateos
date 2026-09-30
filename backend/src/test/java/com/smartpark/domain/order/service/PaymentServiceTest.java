@@ -1,7 +1,6 @@
 package com.smartpark.domain.order.service;
 
 import com.smartpark.common.exception.ConflictException;
-import com.smartpark.config.VNPayConfig;
 import com.smartpark.domain.booking.service.BookingService;
 import com.smartpark.domain.order.dto.PaymentDto;
 import com.smartpark.domain.order.entity.Order;
@@ -10,8 +9,10 @@ import com.smartpark.domain.order.entity.PaymentMethod;
 import com.smartpark.domain.order.entity.Refund;
 import com.smartpark.domain.order.repository.PaymentMethodRepository;
 import com.smartpark.domain.order.repository.PaymentRepository;
+import com.smartpark.domain.order.repository.OrderRepository;
 import com.smartpark.domain.order.repository.RefundRepository;
 import com.smartpark.domain.bi.service.AnalyticsEventPublisher;
+import com.smartpark.security.CurrentUserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -20,9 +21,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Optional;
+import vn.payos.model.v2.paymentRequests.CreatePaymentLinkResponse;
+import vn.payos.model.webhooks.Webhook;
+import vn.payos.model.webhooks.WebhookData;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.any;
@@ -34,17 +36,29 @@ public class PaymentServiceTest {
     @Mock
     private PaymentRepository paymentRepository;
     @Mock
+    private OrderRepository orderRepository;
+    @Mock
     private PaymentMethodRepository paymentMethodRepository;
     @Mock
     private OrderService orderService;
     @Mock
     private BookingService bookingService;
     @Mock
-    private VNPayConfig vnPayConfig;
-    @Mock
     private RefundRepository refundRepository;
     @Mock
     private AnalyticsEventPublisher analyticsEventPublisher;
+    @Mock
+    private CurrentUserService currentUserService;
+    @Mock
+    private com.smartpark.domain.inventory.config.InventoryProperties inventoryProperties;
+    @Mock
+    private com.smartpark.domain.inventory.service.InventoryReservationService inventoryReservationService;
+    @Mock
+    private com.smartpark.domain.cart.service.CartService cartService;
+    @Mock
+    private com.smartpark.event.outbox.PaymentEventFactory paymentEventFactory;
+    @Mock
+    private PayOSGateway payOSGateway;
 
     @InjectMocks
     private PaymentService paymentService;
@@ -54,15 +68,22 @@ public class PaymentServiceTest {
 
     @BeforeEach
     void setup() {
+        lenient().when(currentUserService.isCustomer()).thenReturn(false);
+        lenient().when(inventoryProperties.getReservationTtlMinutes()).thenReturn(15L);
+        lenient().when(inventoryReservationService.confirmOrder(anyLong())).thenReturn(java.util.List.of());
         mockOrder = Order.builder()
                 .id(1L)
                 .orderCode("ORD-123")
+                .customer(com.smartpark.domain.customer.entity.Customer.builder()
+                        .id(1L)
+                        .userId(7L)
+                        .build())
                 .totalAmount(new BigDecimal("500000"))
                 .status(Order.OrderStatus.PENDING)
                 .build();
 
         mockMethod = PaymentMethod.builder()
-                .code("VNPAY")
+                .code("PAYOS")
                 .status(PaymentMethod.PaymentMethodStatus.ACTIVE)
                 .build();
     }
@@ -71,20 +92,30 @@ public class PaymentServiceTest {
     void testCreatePayment_Success() {
         PaymentDto.PaymentRequest req = new PaymentDto.PaymentRequest();
         req.setOrderCode("ORD-123");
-        req.setPaymentMethodCode("VNPAY");
+        req.setPaymentMethodCode("PAYOS");
 
         when(orderService.findByCode("ORD-123")).thenReturn(mockOrder);
-        when(paymentMethodRepository.findByCode("VNPAY")).thenReturn(Optional.of(mockMethod));
-        when(vnPayConfig.getVnpTmnCode()).thenReturn("TMNCODE");
-        when(vnPayConfig.getVnpHashSecret()).thenReturn("SECRET");
-        when(vnPayConfig.getVnpPayUrl()).thenReturn("http://vnpay.vn");
-        when(vnPayConfig.hmacSHA512(any(), any())).thenReturn("HASH");
+        when(paymentMethodRepository.findByCode("PAYOS")).thenReturn(Optional.of(mockMethod));
+        when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(invocation -> {
+            Payment payment = invocation.getArgument(0);
+            payment.setId(9L);
+            return payment;
+        });
+        CreatePaymentLinkResponse link = mock(CreatePaymentLinkResponse.class);
+        when(link.getPaymentLinkId()).thenReturn("link-9");
+        when(link.getCheckoutUrl()).thenReturn("https://pay.payos.vn/web/link-9");
+        when(link.getQrCode()).thenReturn("qr-data");
+        when(link.getOrderCode()).thenReturn(9L);
+        when(link.getAmount()).thenReturn(500000L);
+        when(link.getCurrency()).thenReturn("VND");
+        when(link.getDescription()).thenReturn("SP9");
+        when(payOSGateway.create(eq(9L), eq(500000L), anyString(), anyLong())).thenReturn(link);
 
         PaymentDto.PaymentResponse res = paymentService.createPayment(req);
 
         assertNotNull(res);
-        assertTrue(res.getPaymentUrl().startsWith("http://vnpay.vn"));
-        verify(paymentRepository).save(any(Payment.class));
+        assertEquals("https://pay.payos.vn/web/link-9", res.getPaymentUrl());
+        verify(paymentRepository).saveAndFlush(any(Payment.class));
     }
 
     @Test
@@ -98,105 +129,6 @@ public class PaymentServiceTest {
         assertThrows(ConflictException.class, () -> {
             paymentService.createPayment(req);
         });
-    }
-
-    @Test
-    void testProcessVNPayIpn_Success() {
-        Map<String, String> params = new HashMap<>();
-        params.put("vnp_SecureHash", "VALID_HASH");
-        params.put("vnp_TxnRef", "TXN-123");
-        params.put("vnp_Amount", "50000000"); // 500k * 100
-        params.put("vnp_ResponseCode", "00");
-
-        when(vnPayConfig.getVnpHashSecret()).thenReturn("SECRET");
-        when(vnPayConfig.hmacSHA512(any(), any())).thenReturn("VALID_HASH");
-
-        Payment mockPayment = Payment.builder()
-                .id(1L)
-                .transactionReference("TXN-123")
-                .amount(new BigDecimal("500000"))
-                .status(Payment.PaymentStatus.PENDING)
-                .order(mockOrder)
-                .build();
-
-        when(paymentRepository.findByTransactionReferenceForUpdate("TXN-123")).thenReturn(Optional.of(mockPayment));
-
-        String result = paymentService.processVNPayIpn(params);
-
-        assertEquals("{\"RspCode\":\"00\",\"Message\":\"Confirm Success\"}", result);
-        assertEquals(Payment.PaymentStatus.SUCCESS, mockPayment.getStatus());
-        verify(orderService).confirmPayment("ORD-123");
-    }
-
-    @Test
-    void testProcessVNPayIpn_InvalidChecksum() {
-        Map<String, String> params = new HashMap<>();
-        params.put("vnp_SecureHash", "INVALID_HASH");
-
-        when(vnPayConfig.getVnpHashSecret()).thenReturn("SECRET");
-        when(vnPayConfig.hmacSHA512(any(), any())).thenReturn("VALID_HASH");
-
-        String result = paymentService.processVNPayIpn(params);
-
-        assertEquals("{\"RspCode\":\"97\",\"Message\":\"Invalid Checksum\"}", result);
-    }
-
-    @Test
-    void testProcessVNPayIpn_DuplicateCallback() {
-        Map<String, String> params = new HashMap<>();
-        params.put("vnp_SecureHash", "VALID_HASH");
-        params.put("vnp_TxnRef", "TXN-123");
-        params.put("vnp_Amount", "50000000"); // 500k * 100
-        params.put("vnp_ResponseCode", "00");
-
-        when(vnPayConfig.getVnpHashSecret()).thenReturn("SECRET");
-        when(vnPayConfig.hmacSHA512(any(), any())).thenReturn("VALID_HASH");
-
-        // Payment is already SUCCESS
-        Payment mockPayment = Payment.builder()
-                .id(1L)
-                .transactionReference("TXN-123")
-                .amount(new BigDecimal("500000"))
-                .status(Payment.PaymentStatus.SUCCESS)
-                .order(mockOrder)
-                .build();
-
-        when(paymentRepository.findByTransactionReferenceForUpdate("TXN-123")).thenReturn(Optional.of(mockPayment));
-
-        String result = paymentService.processVNPayIpn(params);
-
-        assertEquals("{\"RspCode\":\"02\",\"Message\":\"Order already confirmed\"}", result);
-    }
-
-    @Test
-    void testProcessVNPayIpn_FailedPayment() {
-        Map<String, String> params = new HashMap<>();
-        params.put("vnp_SecureHash", "VALID_HASH");
-        params.put("vnp_TxnRef", "TXN-123");
-        params.put("vnp_Amount", "50000000"); // 500k * 100
-        params.put("vnp_ResponseCode", "24"); // Some error code
-
-        when(vnPayConfig.getVnpHashSecret()).thenReturn("SECRET");
-        when(vnPayConfig.hmacSHA512(any(), any())).thenReturn("VALID_HASH");
-
-        com.smartpark.domain.customer.entity.Customer mockCustomer = com.smartpark.domain.customer.entity.Customer.builder().id(1L).build();
-        mockOrder.setCustomer(mockCustomer);
-
-        Payment mockPayment = Payment.builder()
-                .id(1L)
-                .transactionReference("TXN-123")
-                .amount(new BigDecimal("500000"))
-                .status(Payment.PaymentStatus.PENDING)
-                .order(mockOrder)
-                .build();
-
-        when(paymentRepository.findByTransactionReferenceForUpdate("TXN-123")).thenReturn(Optional.of(mockPayment));
-
-        String result = paymentService.processVNPayIpn(params);
-
-        assertEquals("{\"RspCode\":\"00\",\"Message\":\"Confirm Success\"}", result); // VNPay expects 00 even on recording a fail
-        assertEquals(Payment.PaymentStatus.FAILED, mockPayment.getStatus());
-        verify(paymentRepository).save(mockPayment);
     }
 
     @Test
@@ -243,11 +175,12 @@ public class PaymentServiceTest {
         assertNotNull(approved);
         assertEquals(Refund.RefundStatus.COMPLETED, approved.getStatus());
         assertEquals(Payment.PaymentStatus.REFUNDED, mockPayment.getStatus());
-        verify(bookingService).cancel(eq("ORD-123"), anyString());
+        verify(bookingService).updateStatus(10L,
+                com.smartpark.domain.booking.entity.Booking.BookingStatus.CANCELLED);
     }
 
     @Test
-    void testCreatePayment_Momo() {
+    void unsupportedMomoDoesNotReturnFakePaymentUrl() {
         PaymentDto.PaymentRequest req = new PaymentDto.PaymentRequest();
         req.setOrderCode("ORD-123");
         req.setPaymentMethodCode("MOMO");
@@ -256,9 +189,123 @@ public class PaymentServiceTest {
         PaymentMethod momoMethod = PaymentMethod.builder().code("MOMO").status(PaymentMethod.PaymentMethodStatus.ACTIVE).build();
         when(paymentMethodRepository.findByCode("MOMO")).thenReturn(Optional.of(momoMethod));
 
-        PaymentDto.PaymentResponse res = paymentService.createPayment(req);
+        com.smartpark.common.exception.BusinessException error = assertThrows(
+                com.smartpark.common.exception.BusinessException.class, () -> paymentService.createPayment(req));
+        assertEquals("ERR-PAY-003", error.getErrorCode());
+    }
 
-        assertNotNull(res);
-        assertTrue(res.getPaymentUrl().startsWith("https://momo.vn"));
+    @Test
+    void payOSCreateResponseMustContainMatchingReferencesAndQr() {
+        PaymentDto.PaymentRequest req = new PaymentDto.PaymentRequest();
+        req.setOrderCode("ORD-123"); req.setPaymentMethodCode("PAYOS");
+        when(orderService.findByCode("ORD-123")).thenReturn(mockOrder);
+        when(paymentMethodRepository.findByCode("PAYOS")).thenReturn(Optional.of(mockMethod));
+        when(paymentRepository.saveAndFlush(any(Payment.class))).thenAnswer(invocation -> {
+            Payment payment = invocation.getArgument(0); payment.setId(9L); return payment;
+        });
+        CreatePaymentLinkResponse invalid = mock(CreatePaymentLinkResponse.class);
+        when(invalid.getOrderCode()).thenReturn(9L); when(invalid.getAmount()).thenReturn(1L);
+        when(invalid.getPaymentLinkId()).thenReturn("link-9");
+        when(invalid.getCheckoutUrl()).thenReturn("https://pay.payos.vn/web/link-9");
+        when(invalid.getQrCode()).thenReturn("provider-qr");
+        when(payOSGateway.create(eq(9L), eq(500000L), eq("SP9"), anyLong())).thenReturn(invalid);
+        assertThrows(com.smartpark.common.exception.BusinessException.class, () -> paymentService.createPayment(req));
+        verify(paymentRepository, never()).save(argThat(payment -> payment.getQrCode() != null));
+    }
+
+    @Test
+    void customerCanCancelOwnedPendingPayOSPayment() {
+        Payment payment = Payment.builder().id(9L).order(mockOrder).paymentMethod(mockMethod).provider("PAYOS")
+                .payosOrderCode(9L).status(Payment.PaymentStatus.PENDING).build();
+        when(currentUserService.isCustomer()).thenReturn(true);
+        when(currentUserService.currentUserId()).thenReturn(7L);
+        when(paymentRepository.findByIdAndCustomerUserId(9L, 7L)).thenReturn(Optional.of(payment));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(mockOrder));
+        when(paymentRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(payment));
+        when(paymentRepository.findById(9L)).thenReturn(Optional.of(payment));
+
+        assertSame(payment, paymentService.cancel(9L));
+        verify(payOSGateway).cancel(9L, "Customer cancelled before payment");
+        verify(inventoryReservationService).releaseOrder(eq(1L),
+                eq(com.smartpark.domain.inventory.entity.TicketInventoryReservation.ReservationStatus.CANCELLED), anyString());
+    }
+
+    @Test
+    void validPayOSWebhookConfirmsAndEnqueuesExactlyOnce() {
+        Payment payment = Payment.builder().id(9L).order(mockOrder).provider("PAYOS")
+                .payosOrderCode(9L).paymentLinkId("link-9").amount(new BigDecimal("500000"))
+                .status(Payment.PaymentStatus.PENDING).build();
+        Webhook webhook = mock(Webhook.class);
+        lenient().when(webhook.getSuccess()).thenReturn(true);
+        WebhookData data = payOSData(500000L);
+        when(payOSGateway.verify(webhook)).thenReturn(data);
+        PaymentRepository.TransitionTarget target = mock(PaymentRepository.TransitionTarget.class);
+        when(target.getOrderId()).thenReturn(1L); when(target.getPaymentId()).thenReturn(9L);
+        when(paymentRepository.findTransitionTargetByPayosOrderCode(9L)).thenReturn(Optional.of(target));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(mockOrder));
+        when(paymentRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(payment));
+
+        paymentService.processPayOSWebhook(webhook);
+
+        assertEquals(Payment.PaymentStatus.SUCCESS, payment.getStatus());
+        verify(inventoryReservationService).confirmOrder(1L);
+        verify(cartService).clearAfterVerifiedPayment(7L, mockOrder);
+        verify(paymentEventFactory).paymentSucceeded(eq(payment),eq(mockOrder),anyList());
+    }
+
+    @Test
+    void duplicatePayOSWebhookIsNoOp() {
+        Payment payment = Payment.builder().id(9L).order(mockOrder).provider("PAYOS")
+                .payosOrderCode(9L).paymentLinkId("link-9").amount(new BigDecimal("500000"))
+                .status(Payment.PaymentStatus.SUCCESS).build();
+        Webhook webhook = mock(Webhook.class);
+        lenient().when(webhook.getSuccess()).thenReturn(true);
+        WebhookData data = payOSData(500000L);
+        when(payOSGateway.verify(webhook)).thenReturn(data);
+        PaymentRepository.TransitionTarget target = mock(PaymentRepository.TransitionTarget.class);
+        when(target.getOrderId()).thenReturn(1L); when(target.getPaymentId()).thenReturn(9L);
+        when(paymentRepository.findTransitionTargetByPayosOrderCode(9L)).thenReturn(Optional.of(target));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(mockOrder));
+        when(paymentRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(payment));
+        paymentService.processPayOSWebhook(webhook);
+        verifyNoInteractions(inventoryReservationService, cartService, paymentEventFactory);
+    }
+
+    @Test
+    void payOSAmountMismatchDoesNotMutateBusinessState() {
+        Payment payment = Payment.builder().id(9L).order(mockOrder).provider("PAYOS")
+                .payosOrderCode(9L).paymentLinkId("link-9").amount(new BigDecimal("500000"))
+                .status(Payment.PaymentStatus.PENDING).build();
+        Webhook webhook = mock(Webhook.class);
+        lenient().when(webhook.getSuccess()).thenReturn(true);
+        WebhookData data = payOSData(1L);
+        when(payOSGateway.verify(webhook)).thenReturn(data);
+        PaymentRepository.TransitionTarget target = mock(PaymentRepository.TransitionTarget.class);
+        when(target.getOrderId()).thenReturn(1L); when(target.getPaymentId()).thenReturn(9L);
+        when(paymentRepository.findTransitionTargetByPayosOrderCode(9L)).thenReturn(Optional.of(target));
+        when(orderRepository.findByIdForUpdate(1L)).thenReturn(Optional.of(mockOrder));
+        when(paymentRepository.findByIdForUpdate(9L)).thenReturn(Optional.of(payment));
+        assertThrows(com.smartpark.common.exception.BusinessException.class, () -> paymentService.processPayOSWebhook(webhook));
+        assertEquals(Payment.PaymentStatus.PENDING, payment.getStatus());
+        verifyNoInteractions(inventoryReservationService, paymentEventFactory);
+    }
+
+    @Test
+    void invalidPayOSSignatureDoesNotLookUpPayment() {
+        Webhook webhook = mock(Webhook.class);
+        when(payOSGateway.verify(webhook)).thenThrow(new IllegalArgumentException("bad signature"));
+        assertThrows(com.smartpark.common.exception.BusinessException.class, () -> paymentService.processPayOSWebhook(webhook));
+        verify(paymentRepository, never()).findTransitionTargetByPayosOrderCode(any());
+    }
+
+    private WebhookData payOSData(long amount) {
+        WebhookData data = mock(WebhookData.class);
+        lenient().when(data.getOrderCode()).thenReturn(9L);
+        lenient().when(data.getAmount()).thenReturn(amount);
+        lenient().when(data.getCurrency()).thenReturn("VND");
+        lenient().when(data.getPaymentLinkId()).thenReturn("link-9");
+        lenient().when(data.getCode()).thenReturn("00");
+        lenient().when(data.getReference()).thenReturn("bank-ref");
+        return data;
     }
 }

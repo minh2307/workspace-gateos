@@ -18,6 +18,7 @@ import java.math.BigDecimal;
 import java.util.List;
 import com.smartpark.domain.bi.entity.AnalyticsEvent;
 import com.smartpark.domain.bi.service.AnalyticsEventPublisher;
+import com.smartpark.security.CurrentUserService;
 
 @Service
 @RequiredArgsConstructor
@@ -28,14 +29,24 @@ public class MembershipService {
     private final MembershipTierRepository membershipTierRepository;
     private final PointHistoryRepository pointHistoryRepository;
     private final AnalyticsEventPublisher analyticsEventPublisher;
+    private final CurrentUserService currentUserService;
 
     @Transactional(readOnly = true)
     public Page<Membership> findAll(Pageable pageable) {
+        if (currentUserService.isCustomer()) {
+            Membership membership = membershipRepository.findByCustomerId(currentUserService.currentCustomerId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Membership", currentUserService.currentCustomerId()));
+            return new org.springframework.data.domain.PageImpl<>(java.util.List.of(membership), pageable, 1);
+        }
         return membershipRepository.findAll(pageable);
     }
 
     @Transactional(readOnly = true)
     public Membership findById(Long id) {
+        if (currentUserService.isCustomer()) {
+            return membershipRepository.findByIdAndCustomerUserId(id, currentUserService.currentUserId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Membership", id));
+        }
         return membershipRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Membership", id));
     }
@@ -122,6 +133,11 @@ public class MembershipService {
 
     @Transactional(readOnly = true)
     public List<PointHistory> getHistory(Long membershipId) {
+        if (currentUserService.isCustomer()) {
+            membershipRepository.findByIdAndCustomerUserId(membershipId, currentUserService.currentUserId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Membership", membershipId));
+            return pointHistoryRepository.findByMembershipIdAndCustomerUserId(membershipId, currentUserService.currentUserId());
+        }
         return pointHistoryRepository.findByMembershipId(membershipId);
     }
 }

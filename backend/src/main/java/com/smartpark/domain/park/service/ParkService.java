@@ -48,6 +48,7 @@ public class ParkService {
         existing.setMaxCapacity(updated.getMaxCapacity());
         existing.setOpenTime(updated.getOpenTime());
         existing.setCloseTime(updated.getCloseTime());
+        if (updated.getStatus() != null) existing.setStatus(updated.getStatus());
         return parkRepository.save(existing);
     }
 
@@ -70,6 +71,29 @@ public class ParkService {
             throw new BusinessException("Mã khu vực '" + zone.getCode() + "' đã tồn tại.");
         }
         zone.setPark(park);
+        return zoneRepository.save(zone);
+    }
+
+    @Transactional
+    public Zone updateZone(Long zoneId, Zone updated) {
+        Zone existing = zoneRepository.findById(zoneId)
+                .orElseThrow(() -> new BusinessException("Khu vực không tồn tại: " + zoneId));
+        if (updated.getPark() != null && updated.getPark().getId() != null
+                && !updated.getPark().getId().equals(existing.getPark().getId())) {
+            existing.setPark(findParkById(updated.getPark().getId()));
+        }
+        existing.setName(updated.getName());
+        existing.setDescription(updated.getDescription());
+        existing.setMaxCapacity(updated.getMaxCapacity());
+        if (updated.getStatus() != null) existing.setStatus(updated.getStatus());
+        return zoneRepository.save(existing);
+    }
+
+    @Transactional
+    public Zone closeZone(Long zoneId) {
+        Zone zone = zoneRepository.findById(zoneId)
+                .orElseThrow(() -> new BusinessException("Khu vực không tồn tại: " + zoneId));
+        zone.setStatus(Zone.ZoneStatus.CLOSED);
         return zoneRepository.save(zone);
     }
 }

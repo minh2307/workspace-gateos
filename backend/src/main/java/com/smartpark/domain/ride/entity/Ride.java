@@ -21,10 +21,12 @@ public class Ride {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "zone_id", nullable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
     private Zone zone;
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "ride_category_id")
+    @com.fasterxml.jackson.annotation.JsonIgnoreProperties({"hibernateLazyInitializer", "handler"})
     private RideCategory rideCategory;
 
     @Column(nullable = false, length = 150)
@@ -54,6 +56,12 @@ public class Ride {
     @Column(nullable = false)
     @Builder.Default
     private RideStatus status = RideStatus.CLOSED;
+
+    @Column(name = "image_url", length = 500)
+    private String imageUrl;
+
+    @Column(name = "image_alt", length = 200)
+    private String imageAlt;
 
     @CreatedDate
     @Column(name = "created_at", updatable = false)

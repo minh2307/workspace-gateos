@@ -8,6 +8,7 @@ import com.smartpark.domain.membership.entity.PointHistory;
 import com.smartpark.domain.membership.repository.MembershipRepository;
 import com.smartpark.domain.membership.repository.MembershipTierRepository;
 import com.smartpark.domain.membership.repository.PointHistoryRepository;
+import com.smartpark.security.CurrentUserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -34,6 +35,7 @@ class MembershipServiceTest {
     @Mock private MembershipTierRepository membershipTierRepository;
     @Mock private PointHistoryRepository pointHistoryRepository;
     @Mock private AnalyticsEventPublisher analyticsEventPublisher;
+    @Mock private CurrentUserService currentUserService;
 
     @InjectMocks
     private MembershipService membershipService;
@@ -43,6 +45,7 @@ class MembershipServiceTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(currentUserService.isCustomer()).thenReturn(false);
         tier = new MembershipTier();
         tier.setId(1L);
         tier.setName("Gold");

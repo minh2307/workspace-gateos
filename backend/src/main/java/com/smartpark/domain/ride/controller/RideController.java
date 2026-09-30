@@ -5,6 +5,8 @@ import com.smartpark.domain.ride.entity.Ride;
 import com.smartpark.domain.ride.entity.RideMaintenance;
 import com.smartpark.domain.ride.entity.RideSchedule;
 import com.smartpark.domain.ride.service.RideService;
+import com.smartpark.domain.ride.dto.RideDto;
+import com.smartpark.domain.maintenance.dto.MaintenanceDto;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -22,27 +24,30 @@ public class RideController {
     private final RideService rideService;
 
     @GetMapping
-    public ResponseEntity<ApiResponse<Page<Ride>>> findAll(Pageable pageable) {
-        return ResponseEntity.ok(ApiResponse.success(rideService.findAll(pageable)));
+    public ResponseEntity<ApiResponse<Page<RideDto>>> findAll(Pageable pageable) {
+        return ResponseEntity.ok(ApiResponse.success(rideService.findAll(pageable).map(RideDto::from)));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<Ride>> findById(@PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.success(rideService.findById(id)));
+    public ResponseEntity<ApiResponse<RideDto>> findById(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(RideDto.from(rideService.findById(id))));
     }
 
     @PostMapping("/zones/{zoneId}")
-    public ResponseEntity<ApiResponse<Ride>> create(@PathVariable Long zoneId, @RequestBody Ride ride) {
-        return ResponseEntity.ok(ApiResponse.success(rideService.create(zoneId, ride)));
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('ADMIN', 'STAFF', 'EMPLOYEE')")
+    public ResponseEntity<ApiResponse<RideDto>> create(@PathVariable Long zoneId, @RequestBody Ride ride) {
+        return ResponseEntity.ok(ApiResponse.success(RideDto.from(rideService.create(zoneId, ride))));
     }
 
     @PatchMapping("/{id}/status")
-    public ResponseEntity<ApiResponse<Ride>> updateStatus(@PathVariable Long id,
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('ADMIN', 'STAFF', 'EMPLOYEE')")
+    public ResponseEntity<ApiResponse<RideDto>> updateStatus(@PathVariable Long id,
                                                           @RequestParam Ride.RideStatus status) {
-        return ResponseEntity.ok(ApiResponse.success(rideService.updateStatus(id, status)));
+        return ResponseEntity.ok(ApiResponse.success(RideDto.from(rideService.updateStatus(id, status))));
     }
 
     @PostMapping("/{rideId}/schedules")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('ADMIN', 'STAFF', 'EMPLOYEE')")
     public ResponseEntity<ApiResponse<RideSchedule>> createSchedule(@PathVariable Long rideId,
                                                                      @RequestBody RideSchedule schedule) {
         return ResponseEntity.ok(ApiResponse.success(rideService.createSchedule(rideId, schedule)));
@@ -54,15 +59,17 @@ public class RideController {
     }
 
     @PostMapping("/{id}/maintenance")
-    public ResponseEntity<ApiResponse<RideMaintenance>> scheduleMaintenance(
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('ADMIN', 'STAFF', 'EMPLOYEE')")
+    public ResponseEntity<ApiResponse<MaintenanceDto.Response>> scheduleMaintenance(
             @PathVariable Long id,
             @RequestParam LocalDateTime startTime,
             @RequestParam LocalDateTime endTime,
             @RequestParam String reason) {
-        return ResponseEntity.ok(ApiResponse.success(rideService.scheduleMaintenance(id, startTime, endTime, reason)));
+        return ResponseEntity.ok(ApiResponse.success(MaintenanceDto.Response.from(rideService.scheduleMaintenance(id, startTime, endTime, reason))));
     }
 
     @PostMapping("/{id}/usage")
+    @org.springframework.security.access.prepost.PreAuthorize("hasAnyRole('ADMIN', 'STAFF', 'EMPLOYEE')")
     public ResponseEntity<ApiResponse<Void>> recordRideUsage(
             @PathVariable Long id,
             @RequestParam Long userId,

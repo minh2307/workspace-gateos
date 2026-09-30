@@ -21,6 +21,7 @@ public class TicketType {
 
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "park_id", nullable = false)
+    @com.fasterxml.jackson.annotation.JsonIgnore
     private Park park;
 
     @Column(nullable = false, length = 100)
@@ -46,6 +47,17 @@ public class TicketType {
     @Column(name = "available_quantity", nullable = false)
     @Builder.Default
     private Integer availableQuantity = 0;
+
+    @Column(name = "reserved_quantity", nullable = false)
+    @Builder.Default
+    private Integer reservedQuantity = 0;
+
+    @Column(name = "sold_quantity", nullable = false)
+    @Builder.Default
+    private Integer soldQuantity = 0;
+
+    @Version
+    private Long version;
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)

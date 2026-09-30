@@ -1,128 +1,234 @@
+server:
+  port: ${SERVER_PORT:8080}
+
 spring:
   application:
     name: smartpark-backend
+  jackson:
+    time-zone: Asia/Ho_Chi_Minh
+
+  ai:
+    model:
+      chat: ollama
+    ollama:
+      base-url: ${OLLAMA_BASE_URL:http://localhost:11434}
+      chat:
+        model: ${OLLAMA_CHAT_MODEL:qwen3:4b}
+        options:
+          temperature: ${OLLAMA_TEMPERATURE:0.3}
+          num-predict: ${OLLAMA_NUM_PREDICT:240}
 
   datasource:
-    url: ${SPRING_DATASOURCE_URL}
+    url: ${SPRING_DATASOURCE_URL:jdbc:mysql://localhost:3306/smartpark_db?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=UTC&characterEncoding=UTF-8}
     username: ${SPRING_DATASOURCE_USERNAME}
     password: ${SPRING_DATASOURCE_PASSWORD}
     driver-class-name: com.mysql.cj.jdbc.Driver
-    hikari:
-      maximum-pool-size: 20
-      minimum-idle: 5
-      connection-timeout: 30000
 
   jpa:
     hibernate:
       ddl-auto: validate
-    show-sql: true
+    open-in-view: false
     properties:
       hibernate:
         dialect: org.hibernate.dialect.MySQLDialect
-        format_sql: true
-    open-in-view: false
+        format_sql: false
+
+  flyway:
+    enabled: true
+    locations: classpath:db/migration
 
   data:
     redis:
-      host: ${SPRING_REDIS_HOST}
-      port: ${SPRING_REDIS_PORT}
-      password: ${SPRING_REDIS_PASSWORD}
-      timeout: 3000ms
-      lettuce:
-        pool:
-          max-active: 10
-          max-idle: 5
-          min-idle: 1
+      host: ${SPRING_REDIS_HOST:localhost}
+      port: ${SPRING_REDIS_PORT:6379}
+      password: ${SPRING_REDIS_PASSWORD:}
 
   mail:
-    host: smtp.gmail.com
-    port: 587
-    username: ${MAIL_USERNAME}
-    password: ${MAIL_PASSWORD}
+    host: ${MAIL_HOST:smtp.gmail.com}
+    port: ${MAIL_PORT:587}
+    username: ${MAIL_USERNAME:}
+    password: ${MAIL_PASSWORD:}
+    default-encoding: UTF-8
     properties:
       mail:
         smtp:
-          auth: true
+          auth: ${MAIL_AUTH:true}
           starttls:
-            enable: true
+            enable: ${MAIL_STARTTLS:true}
+            required: ${MAIL_STARTTLS:true}
+          connectiontimeout: ${MAIL_CONNECTION_TIMEOUT_MS:5000}
+          timeout: ${MAIL_READ_TIMEOUT_MS:15000}
+          writetimeout: ${MAIL_WRITE_TIMEOUT_MS:15000}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092}
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        enable.idempotence: true
+    consumer:
+      auto-offset-reset: earliest
+      enable-auto-commit: false
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+    listener:
+      ack-mode: record
 
-  jackson:
-    date-format: yyyy-MM-dd'T'HH:mm:ssXXX
-    time-zone: Asia/Ho_Chi_Minh
-    default-property-inclusion: non_null
-
-  scheduling:
-    enabled: true
-
-server:
-  port: 8080
-  servlet:
-    context-path: /
-  error:
-    include-message: always
-
-# JWT Configuration
 app:
   cors:
-    allowed-origins: ${FRONTEND_URL}
+    allowed-origins: ${FRONTEND_URL:http://localhost:3000}
   jwt:
     secret: ${JWT_SECRET}
-    access-token-expiration: 900000       # 15 phút (ms)
-    refresh-token-expiration: 604800000   # 7 ngày (ms)
-
-  # VNPay Configuration
-  vnpay:
-    tmn-code: ${VNPAY_TMN_CODE}
-    hash-secret: ${VNPAY_HASH_SECRET}
-    pay-url: https://sandbox.vnpayment.vn/paymentv2/vpcpay.html
-    return-url: ${VNPAY_RETURN_URL}
-    ipn-url: ${VNPAY_IPN_URL}
-    api-url: https://sandbox.vnpayment.vn/merchant_webapi/api/transaction
-
-  # Redis key TTL
-  redis:
-    ticket-ttl-seconds: 2592000   # 30 ngày
-    cooldown-ttl-seconds: 10      # Chống quét QR trùng
-
-  # Order auto-timeout
-  order:
-    timeout-minutes: 15
-
-  # FastAPI AI Microservice
+    access-token-expiration: ${JWT_ACCESS_TOKEN_EXPIRATION:900000}
+    refresh-token-expiration: ${JWT_REFRESH_TOKEN_EXPIRATION:604800000}
+  payos:
+    client-id: ${PAYOS_CLIENT_ID:}
+    api-key: ${PAYOS_API_KEY:}
+    checksum-key: ${PAYOS_CHECKSUM_KEY:}
+    return-url: ${PAYOS_RETURN_URL:http://localhost:3000/payment/success}
+    cancel-url: ${PAYOS_CANCEL_URL:http://localhost:3000/payment/cancel}
+  media:
+    upload-dir: ${APP_MEDIA_UPLOAD_DIR:uploads}
   ai:
-    base-url: ${AI_SERVICE_URL}
-    timeout-seconds: 5
-
-  # Google BigQuery (BI Data Warehouse)
-  bigquery:
-    enabled: ${BIGQUERY_ENABLED}
-    project-id: ${GCP_PROJECT_ID}
-    dataset-id: ${BIGQUERY_DATASET}
-
-# Swagger / OpenAPI
-springdoc:
-  api-docs:
-    path: /api-docs
-  swagger-ui:
-    path: /swagger-ui.html
-    operationsSorter: method
-    tagsSorter: alpha
-  info:
-    title: Smart Park API
-    description: Smart Amusement Park Management & Business Intelligence Platform REST API
-    version: 2.0.0
-
-logging:
-  level:
-    com.smartpark: DEBUG
-    org.springframework.security: INFO
-    org.hibernate.SQL: DEBUG
+    base-url: ${AI_SERVICE_URL:http://localhost:8000}
+    timeout-seconds: ${AI_TIMEOUT_SECONDS:5}
+smartpark:
+  ai:
+    provider:
+      primary: ${AI_PROVIDER:spring-ai-ollama}
+      fallback: ${AI_FALLBACK_PROVIDER:}
+      chat-model: ${AI_CHAT_MODEL:${GEMINI_MODEL:}}
+      ollama-chat-model: ${OLLAMA_CHAT_MODEL:qwen3:4b}
+      request-timeout-seconds: ${AI_REQUEST_TIMEOUT_SECONDS:60}
+      max-retries: ${AI_MAX_RETRIES:1}
+      gemini-base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
+      gemini-api-key: ${GEMINI_API_KEY:}
+      openai-base-url: ${OPENAI_BASE_URL:https://api.openai.com/v1}
+      openai-api-key: ${OPENAI_API_KEY:}
+      anthropic-api-key: ${ANTHROPIC_API_KEY:}
+  analytics:
+    datasource:
+      url: ${ANALYTICS_DB_URL:jdbc:postgresql://localhost:5433/smartpark_analytics?currentSchema=analytics}
+      username: ${ANALYTICS_FORECAST_READER_USER:forecast_reader}
+      password: ${ANALYTICS_FORECAST_READER_PASSWORD:}
+      maximum-pool-size: ${ANALYTICS_FORECAST_POOL_SIZE:5}
+  forecast:
+    enabled: ${FORECAST_ENABLED:true}
+    max-horizon-days: ${FORECAST_MAX_HORIZON_DAYS:30}
+    min-history-days: ${FORECAST_MIN_HISTORY_DAYS:14}
+    max-history-days: ${FORECAST_MAX_HISTORY_DAYS:365}
+    max-warehouse-lag-days: ${FORECAST_MAX_WAREHOUSE_LAG_DAYS:30}
+    max-requests-per-user-hour: ${FORECAST_MAX_REQUESTS_PER_USER_HOUR:10}
+    cache-hours: ${FORECAST_CACHE_HOURS:24}
+    processing-timeout-minutes: ${FORECAST_PROCESSING_TIMEOUT_MINUTES:10}
+    worker-poll-delay-ms: ${FORECAST_WORKER_POLL_DELAY_MS:1000}
+    worker-batch-size: ${FORECAST_WORKER_BATCH_SIZE:5}
+    gemini:
+      base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:}
+      connect-timeout-seconds: ${GEMINI_CONNECT_TIMEOUT_SECONDS:10}
+      read-timeout-seconds: ${GEMINI_READ_TIMEOUT_SECONDS:30}
+      max-retry: ${GEMINI_MAX_RETRY:2}
+      daily-request-limit: ${GEMINI_DAILY_REQUEST_LIMIT:100}
+  chat:
+    enabled: ${CHAT_ENABLED:true}
+    max-question-length: ${CHAT_MAX_QUESTION_LENGTH:1500}
+    memory-messages: ${CHAT_MEMORY_MESSAGES:8}
+    retrieval-top-k: ${CHAT_RETRIEVAL_TOP_K:2}
+    customer-requests-per-minute: ${CHAT_CUSTOMER_RATE_PER_MINUTE:20}
+    admin-requests-per-minute: ${CHAT_ADMIN_RATE_PER_MINUTE:60}
+    cache-minutes: ${CHAT_CACHE_MINUTES:15}
+    gemini:
+      base-url: ${GEMINI_BASE_URL:https://generativelanguage.googleapis.com/v1beta}
+      api-key: ${GEMINI_API_KEY:}
+      model: ${GEMINI_MODEL:}
+      connect-timeout-seconds: ${GEMINI_CONNECT_TIMEOUT_SECONDS:10}
+      read-timeout-seconds: ${GEMINI_READ_TIMEOUT_SECONDS:30}
+  outbox:
+    enabled: ${OUTBOX_ENABLED:true}
+    batch-size: ${OUTBOX_BATCH_SIZE:50}
+    poll-delay-ms: ${OUTBOX_POLL_DELAY_MS:1000}
+    max-retry: ${OUTBOX_MAX_RETRY:8}
+    initial-backoff-ms: ${OUTBOX_INITIAL_BACKOFF_MS:1000}
+    publish-timeout-seconds: ${OUTBOX_PUBLISH_TIMEOUT_SECONDS:10}
+  notification:
+    email:
+      enabled: ${MAIL_ENABLED:${EMAIL_NOTIFICATION_ENABLED:true}}
+      batch-size: ${EMAIL_NOTIFICATION_BATCH_SIZE:50}
+      poll-delay-ms: ${EMAIL_NOTIFICATION_POLL_DELAY_MS:5000}
+      max-retry: ${MAIL_MAX_ATTEMPTS:${EMAIL_NOTIFICATION_MAX_RETRY:4}}
+      processing-timeout-minutes: ${EMAIL_NOTIFICATION_PROCESSING_TIMEOUT_MINUTES:10}
+      retry-delays-seconds: ${EMAIL_NOTIFICATION_RETRY_DELAYS_SECONDS:60,300,900,3600}
+      from: ${MAIL_FROM:${EMAIL_NOTIFICATION_FROM:}}
+      from-name: ${MAIL_FROM_NAME:SmartPark}
+      reply-to: ${MAIL_REPLY_TO:}
+      frontend-url: ${FRONTEND_URL:http://localhost:3000}
+      payload-encryption-key: ${MAIL_PAYLOAD_ENCRYPTION_KEY:}
+      test-enabled: ${MAIL_TEST_ENABLED:false}
+      test-recipient-allowlist: ${MAIL_TEST_RECIPIENT_ALLOWLIST:}
+  password-reset:
+    otp-ttl-minutes: ${PASSWORD_RESET_OTP_TTL_MINUTES:10}
+    reset-session-ttl-minutes: ${PASSWORD_RESET_SESSION_TTL_MINUTES:10}
+    max-requests-per-email: ${PASSWORD_RESET_MAX_REQUESTS_PER_EMAIL:3}
+    max-requests-per-ip: ${PASSWORD_RESET_MAX_REQUESTS_PER_IP:10}
+    rate-window-minutes: ${PASSWORD_RESET_RATE_WINDOW_MINUTES:15}
+    resend-cooldown-seconds: ${PASSWORD_RESET_RESEND_COOLDOWN_SECONDS:60}
+    max-resends-per-email-hour: ${PASSWORD_RESET_MAX_RESENDS_PER_EMAIL_HOUR:5}
+    max-resends-per-ip-hour: ${PASSWORD_RESET_MAX_RESENDS_PER_IP_HOUR:10}
+    max-otp-attempts: ${PASSWORD_RESET_MAX_OTP_ATTEMPTS:5}
+    minimum-response-millis: ${PASSWORD_RESET_MINIMUM_RESPONSE_MS:200}
+  inventory:
+    reservation-ttl-minutes: ${INVENTORY_RESERVATION_TTL_MINUTES:15}
+    expiration-batch-size: ${INVENTORY_EXPIRATION_BATCH_SIZE:100}
+    expiration-scan-delay-ms: ${INVENTORY_EXPIRATION_SCAN_DELAY_MS:30000}
 
 management:
+  health:
+    mail:
+      enabled: false
   endpoints:
     web:
       exposure:
-        include: health,metrics
-  endpoint:
-    health:
-      show-details: always
+        include: health,metrics,prometheus
+
+resilience4j:
+  retry:
+    instances:
+      geminiForecast:
+        max-attempts: 3
+        wait-duration: 300ms
+        retry-exceptions:
+          - com.smartpark.domain.forecast.exception.RetryableGeminiException
+      aiChat:
+        max-attempts: 2
+        wait-duration: 300ms
+        retry-exceptions:
+          - com.smartpark.domain.chat.exception.RetryableChatGeminiException
+  circuitbreaker:
+    instances:
+      geminiForecast:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        permitted-number-of-calls-in-half-open-state: 2
+        wait-duration-in-open-state: 30s
+        register-health-indicator: false
+      aiChat:
+        sliding-window-size: 10
+        minimum-number-of-calls: 5
+        failure-rate-threshold: 50
+        permitted-number-of-calls-in-half-open-state: 2
+        wait-duration-in-open-state: 30s
+        register-health-indicator: false
+  ratelimiter:
+    instances:
+      geminiForecast:
+        limit-for-period: 5
+        limit-refresh-period: 1s
+        timeout-duration: 0
+
+springdoc:
+  api-docs:
+    path: /api-docs

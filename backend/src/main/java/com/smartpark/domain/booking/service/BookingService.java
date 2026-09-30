@@ -28,6 +28,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
+import com.smartpark.security.CurrentUserService;
 
 import java.math.BigDecimal;
 import java.time.Duration;
@@ -51,24 +52,41 @@ public class BookingService {
     private final PromotionService promotionService;
     private final MembershipService membershipService;
     private final AnalyticsEventPublisher analyticsEventPublisher;
+    private final CurrentUserService currentUserService;
 
     private static final int BOOKING_EXPIRY_MINUTES = 15;
 
     @Transactional(readOnly = true)
-    public Page<Booking> findAll(Pageable pageable) { return bookingRepository.findAll(pageable); }
+    public Page<Booking> findAll(Pageable pageable) {
+        if (currentUserService.isCustomer()) {
+            return bookingRepository.findByCustomerUserId(currentUserService.currentUserId(), pageable);
+        }
+        return bookingRepository.findAll(pageable);
+    }
 
     @Transactional(readOnly = true)
     public Booking findById(Long id) {
+        if (currentUserService.isCustomer()) {
+            return bookingRepository.findByIdAndCustomerUserId(id, currentUserService.currentUserId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Booking", id));
+        }
         return bookingRepository.findById(id).orElseThrow(() -> new ResourceNotFoundException("Booking", id));
     }
 
     @Transactional(readOnly = true)
     public Booking findByCode(String code) {
+        if (currentUserService.isCustomer()) {
+            return bookingRepository.findByBookingCodeAndCustomerUserId(code, currentUserService.currentUserId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Booking", code));
+        }
         return bookingRepository.findByBookingCode(code).orElseThrow(() -> new ResourceNotFoundException("Booking", code));
     }
 
     @Transactional(readOnly = true)
     public Page<Booking> findByCustomer(Long customerId, Pageable pageable) {
+        if (currentUserService.isCustomer()) {
+            return bookingRepository.findByCustomerUserId(currentUserService.currentUserId(), pageable);
+        }
         return bookingRepository.findByCustomerId(customerId, pageable);
     }
 
@@ -76,6 +94,12 @@ public class BookingService {
 
     @Transactional
     public Booking createBooking(BookingRequest request, String idempotencyKey) {
+        if (currentUserService.isCustomer()) {
+            Long currentCustomerId = currentUserService.currentCustomerId();
+            if (!currentCustomerId.equals(request.getCustomerId())) {
+                throw new ResourceNotFoundException("Customer", request.getCustomerId());
+            }
+        }
         if (idempotencyKey != null && !idempotencyKey.isBlank()) {
             String redisKey = "idempotency:booking:" + idempotencyKey;
             Boolean isNew = redisTemplate.opsForValue().setIfAbsent(redisKey, "PROCESSING", Duration.ofHours(24));

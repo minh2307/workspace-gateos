@@ -23,7 +23,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -55,10 +54,10 @@ public class PaymentControllerTest {
     void testCreatePayment() throws Exception {
         PaymentDto.PaymentRequest request = new PaymentDto.PaymentRequest();
         request.setOrderCode("ORD-123");
-        request.setPaymentMethodCode("VNPAY");
+        request.setPaymentMethodCode("PAYOS");
 
         PaymentDto.PaymentResponse response = new PaymentDto.PaymentResponse();
-        response.setPaymentUrl("http://vnpay.vn");
+        response.setPaymentUrl("https://pay.payos.vn/web/link-9");
 
         when(paymentService.createPayment(any(PaymentDto.PaymentRequest.class))).thenReturn(response);
 
@@ -66,16 +65,7 @@ public class PaymentControllerTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.paymentUrl").value("http://vnpay.vn"));
-    }
-
-    @Test
-    void testVnpayIpn() throws Exception {
-        when(paymentService.processVNPayIpn(any())).thenReturn("{\"RspCode\":\"00\",\"Message\":\"Confirm Success\"}");
-
-        mockMvc.perform(get("/api/v1/payments/vnpay-ipn?vnp_Amount=50000000"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.RspCode").value("00"));
+                .andExpect(jsonPath("$.data.paymentUrl").value("https://pay.payos.vn/web/link-9"));
     }
 
     @Test
@@ -83,6 +73,7 @@ public class PaymentControllerTest {
     void testApproveRefund() throws Exception {
         Refund refund = Refund.builder()
                 .id(1L)
+                .payment(com.smartpark.domain.order.entity.Payment.builder().id(2L).build())
                 .amount(new BigDecimal("500000"))
                 .status(Refund.RefundStatus.APPROVED)
                 .build();
@@ -91,6 +82,6 @@ public class PaymentControllerTest {
 
         mockMvc.perform(post("/api/v1/payments/refunds/1/approve"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.id").value(1L));
+                .andExpect(jsonPath("$.data.refundCode").value("REF-1"));
     }
 }

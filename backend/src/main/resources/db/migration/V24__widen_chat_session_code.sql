@@ -1,0 +1,1 @@
+ALTER TABLE chat_sessions MODIFY COLUMN session_code VARCHAR(48) NOT NULL;

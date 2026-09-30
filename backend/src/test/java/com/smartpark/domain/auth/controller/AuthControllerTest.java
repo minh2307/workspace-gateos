@@ -16,7 +16,10 @@ import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.List;
+
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -53,7 +56,16 @@ public class AuthControllerTest {
         request.setPassword("password123");
         request.setDeviceId("device123");
 
-        AuthDto.TokenResponse response = new AuthDto.TokenResponse("token123", "refresh123", 1L, "testuser", "test@test.com");
+        AuthDto.UserResponse user = new AuthDto.UserResponse();
+        user.setUsername("testuser");
+        user.setEmail("test@test.com");
+        AuthDto.TokenResponse response = new AuthDto.TokenResponse(
+                "token123",
+                "refresh123",
+                1L,
+                user,
+                List.of("CUSTOMER")
+        );
 
         when(authService.login(any(AuthDto.LoginRequest.class))).thenReturn(response);
 
@@ -81,6 +93,31 @@ public class AuthControllerTest {
                         .content(objectMapper.writeValueAsString(request)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.username").value("testuser"));
+    }
+
+    @Test
+    void forgotPasswordRequestAlwaysReturnsTheGenericResponse() throws Exception {
+        mockMvc.perform(post("/api/v1/auth/forgot-password/request")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"UNKNOWN@EXAMPLE.COM\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Nếu email hợp lệ và tồn tại trong hệ thống, mã xác nhận sẽ được gửi."))
+                .andExpect(jsonPath("$.data").doesNotExist());
+
+        verify(authService).requestPasswordResetOtp(any(AuthDto.ForgotPasswordRequest.class), any(String.class));
+    }
+
+    @Test
+    void verifiedOtpReturnsOnlyTheShortLivedResetSession() throws Exception {
+        when(authService.verifyPasswordResetOtp(any(AuthDto.VerifyForgotPasswordOtpRequest.class)))
+                .thenReturn(new AuthDto.ForgotPasswordVerifyResponse("session-token", 600));
+
+        mockMvc.perform(post("/api/v1/auth/forgot-password/verify")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"person@example.com\",\"otp\":\"123456\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.resetSessionToken").value("session-token"))
+                .andExpect(jsonPath("$.data.expiresInSeconds").value(600));
     }
 
     @Test

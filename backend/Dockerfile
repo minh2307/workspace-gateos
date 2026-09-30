@@ -1,34 +1,29 @@
-# Stage 1: Build the application
-FROM maven:3.9.6-eclipse-temurin-17 AS builder
-WORKDIR /app
-
-# Copy the pom.xml and dependency resolution file first for caching
-COPY pom.xml .
+# syntax=docker/dockerfile:1.7
+FROM eclipse-temurin:17-jdk-alpine AS build
+WORKDIR /workspace
 COPY .mvn .mvn
-COPY mvnw .
-RUN chmod +x mvnw
-
-# Resolve dependencies (go offline to cache them)
-RUN ./mvnw dependency:go-offline -B
-
-# Copy the actual source code and build
+COPY mvnw pom.xml ./
+RUN --mount=type=cache,target=/root/.m2 \
+    chmod +x mvnw && \
+    for attempt in 1 2 3; do \
+      ./mvnw -DskipTests dependency:go-offline && exit 0; \
+      if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+      sleep 3; \
+    done
 COPY src src
-# We skip tests in the build stage assuming they are run in CI/CD before docker build
-RUN ./mvnw package -DskipTests
+RUN --mount=type=cache,target=/root/.m2 \
+    for attempt in 1 2 3; do \
+      ./mvnw -DskipTests package && exit 0; \
+      if [ "$attempt" -eq 3 ]; then exit 1; fi; \
+      sleep 3; \
+    done
 
-# Stage 2: Create a minimal runtime image
 FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
 
-# Add a non-root user for security
-RUN addgroup -S spring && adduser -S spring -G spring
+RUN addgroup -S spring && adduser -S spring -G spring && mkdir -p /app/uploads && chown -R spring:spring /app/uploads
+COPY --from=build /workspace/target/gateos-backend-1.0.0-SNAPSHOT.jar app.jar
 USER spring:spring
 
-# Copy the built jar from the builder stage
-COPY --from=builder /app/target/*.jar app.jar
-
-# Expose the application port
 EXPOSE 8080
-
-# Run the application
 ENTRYPOINT ["java", "-jar", "/app/app.jar"]

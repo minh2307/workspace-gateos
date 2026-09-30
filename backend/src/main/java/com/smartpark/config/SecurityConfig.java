@@ -1,6 +1,7 @@
 package com.smartpark.config;
 
 import com.smartpark.security.JwtAuthenticationFilter;
+import jakarta.servlet.DispatcherType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -40,11 +41,16 @@ public class SecurityConfig {
             // Auth
             "/api/v1/auth/login",
             "/api/v1/auth/register",
-            "/api/v1/auth/refresh",
+            "/api/v1/auth/refresh-token",
+            "/api/v1/auth/forgot-password/request",
+            "/api/v1/auth/forgot-password/resend",
+            "/api/v1/auth/forgot-password/verify",
+            "/api/v1/auth/forgot-password/reset",
+            "/api/v1/media/**",
             // Payment webhooks
-            "/api/v1/payments/vnpay-ipn",
-            "/api/v1/payments/vnpay-return",
             "/api/v1/payments/momo-webhook",
+            "/api/v1/payments/payos-webhook",
+            "/api/v1/payments/payos-return",
             // Public park/ride info
             "/api/v1/parks",
             "/api/v1/parks/{id}",
@@ -54,12 +60,17 @@ public class SecurityConfig {
             "/api/v1/rides/{id}",
             "/api/v1/ticket-types",
             "/api/v1/ticket-types/{id}",
+            "/api/v1/promotions",
+            "/api/v1/public/chat",
+            "/api/v1/public/chat/stream",
             // Swagger & Actuator
             "/swagger-ui/**",
             "/swagger-ui.html",
+            "/api-docs",
             "/api-docs/**",
             "/actuator/health",
-            "/actuator/metrics"
+            "/actuator/metrics",
+            "/actuator/metrics/**"
     };
 
     @Bean
@@ -70,6 +81,10 @@ public class SecurityConfig {
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .exceptionHandling(e -> e.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)))
                 .authorizeHttpRequests(auth -> auth
+                        // The initial SSE request is still authenticated normally. Tomcat's
+                        // internal async/error redispatch must not be challenged again after
+                        // the stateless response has already been committed.
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC, DispatcherType.ERROR).permitAll()
                         .requestMatchers(PUBLIC_PATHS).permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/v1/rides/**").permitAll()
                         .anyRequest().authenticated()

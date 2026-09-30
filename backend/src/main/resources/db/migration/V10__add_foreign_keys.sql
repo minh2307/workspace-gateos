@@ -43,38 +43,8 @@ alter table feedbacks
        foreign key (customer_id) 
        references customers (id);
 
-alter table food_courts 
-       add constraint FKnd9hslqu06btovyahl9kwsuaw 
-       foreign key (park_id) 
-       references parks (id);
-
-alter table food_items 
-       add constraint FKt63s7glpn2ydeonu2godeqc9w 
-       foreign key (food_stall_id) 
-       references food_stalls (id);
-
-alter table food_stalls 
-       add constraint FKebgc5ubscw9mlphu6oe4vs8un 
-       foreign key (food_court_id) 
-       references food_courts (id);
-
 alter table incidents 
        add constraint FK5qjayn7apxok9522yiao3268t 
-       foreign key (zone_id) 
-       references zones (id);
-
-alter table locker_transactions 
-       add constraint FKap6hgb9dueyyr9en8brbbt31e 
-       foreign key (customer_id) 
-       references customers (id);
-
-alter table locker_transactions 
-       add constraint FKt5gg7aeiae57j4ejyrqxpwxwl 
-       foreign key (locker_id) 
-       references lockers (id);
-
-alter table lockers 
-       add constraint FKpm0wcgb3o4n61lvwk44oy9tl3 
        foreign key (zone_id) 
        references zones (id);
 
@@ -97,16 +67,6 @@ alter table orders
        add constraint FKpxtb8awmi0dk6smoh2vp1litg 
        foreign key (customer_id) 
        references customers (id);
-
-alter table parking_lots 
-       add constraint FKqw7whsq49h2d2ikk9mygxno4k 
-       foreign key (park_id) 
-       references parks (id);
-
-alter table parking_transactions 
-       add constraint FK63cgetbeqlw1ysj93uhlyfeho 
-       foreign key (parking_lot_id) 
-       references parking_lots (id);
 
 alter table payments 
        add constraint FK81gagumt0r8y3rmudcgpbk42l 

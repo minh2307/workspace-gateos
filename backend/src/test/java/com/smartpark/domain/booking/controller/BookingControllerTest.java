@@ -64,20 +64,12 @@ public class BookingControllerTest {
         tr.setQuantity(2);
         request.setTickets(List.of(tr));
 
-        Booking booking = Booking.builder()
-                .id(10L)
-                .bookingCode("BK-123")
-                .status(Booking.BookingStatus.PENDING)
-                .build();
-
-        when(bookingService.createBooking(any(BookingRequest.class), any())).thenReturn(booking);
-
         mockMvc.perform(post("/api/v1/bookings")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(request)))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.id").value(10L))
-                .andExpect(jsonPath("$.data.bookingCode").value("BK-123"));
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.status").value(409))
+                .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("orders/checkout")));
     }
 
     @Test
@@ -115,11 +107,11 @@ public class BookingControllerTest {
     @Test
     @WithMockUser
     void testFindById() throws Exception {
-        Booking booking = Booking.builder().id(10L).build();
+        Booking booking = Booking.builder().id(10L).bookingCode("BK-10").build();
         when(bookingService.findById(10L)).thenReturn(booking);
         mockMvc.perform(get("/api/v1/bookings/10"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.id").value(10));
+                .andExpect(jsonPath("$.data.bookingCode").value("BK-10"));
     }
 
     @Test

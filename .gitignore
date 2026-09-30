@@ -1,0 +1,50 @@
+# Environment and credentials
+.env
+.env.*
+!.env.example
+account
+infrastructure/e2e.env
+*.pem
+*.key
+*credentials*.json
+*service-account*.json
+
+# Java / Maven
+target/
+**/target/
+*.class
+*.exec
+
+# Frontend
+node_modules/
+**/node_modules/
+dist/
+**/dist/
+coverage/
+**/coverage/
+playwright-report/
+**/playwright-report/
+test-results/
+**/test-results/
+
+# Runtime output
+logs/
+**/logs/
+*.log
+runtime-evidence/
+backups/
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Editors and OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+
+# Local agent state
+.codex/
+.agents/
+.env

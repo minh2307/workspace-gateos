@@ -14,7 +14,16 @@ import java.util.Optional;
 public interface BookingRepository extends JpaRepository<Booking, Long> {
     Optional<Booking> findByBookingCode(String bookingCode);
 
+    @org.springframework.data.jpa.repository.Query("SELECT b FROM Booking b WHERE b.id = :id AND b.customer.userId = :userId")
+    Optional<Booking> findByIdAndCustomerUserId(Long id, Long userId);
+
+    @org.springframework.data.jpa.repository.Query("SELECT b FROM Booking b WHERE b.bookingCode = :bookingCode AND b.customer.userId = :userId")
+    Optional<Booking> findByBookingCodeAndCustomerUserId(String bookingCode, Long userId);
+
     Page<Booking> findByCustomerId(Long customerId, Pageable pageable);
+
+    @org.springframework.data.jpa.repository.Query("SELECT b FROM Booking b WHERE b.customer.userId = :userId")
+    Page<Booking> findByCustomerUserId(Long userId, Pageable pageable);
     List<Booking> findByCustomerIdAndStatus(Long customerId, Booking.BookingStatus status);
 
     /** Lấy tất cả booking PENDING đã quá thời gian expiresAt (cho scheduler) */

@@ -1,9 +1,11 @@
 package com.smartpark.domain.booking.controller;
 
 import com.smartpark.common.response.ApiResponse;
+import com.smartpark.common.exception.ConflictException;
 import com.smartpark.domain.booking.dto.BookingRequest;
 import com.smartpark.domain.booking.entity.Booking;
 import com.smartpark.domain.booking.service.BookingService;
+import com.smartpark.domain.booking.dto.BookingResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -19,47 +21,52 @@ public class BookingController {
     private final BookingService bookingService;
 
     @PostMapping
-    public ResponseEntity<ApiResponse<Booking>> createBooking(
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('CUSTOMER')")
+    public ResponseEntity<ApiResponse<BookingResponse>> createBooking(
             @RequestBody BookingRequest request,
             @RequestHeader(value = "X-Idempotency-Key", required = false) String idempotencyKey) {
-        return ResponseEntity.ok(ApiResponse.success(bookingService.createBooking(request, idempotencyKey)));
+        throw new ConflictException("CHECKOUT_REQUIRED",
+                "Direct booking creation is disabled; use /api/v1/orders/checkout so inventory is reserved safely");
     }
 
     @GetMapping
-    public ResponseEntity<ApiResponse<Page<Booking>>> findAll(Pageable pageable) {
-        return ResponseEntity.ok(ApiResponse.success(bookingService.findAll(pageable)));
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<Page<BookingResponse>>> findAll(Pageable pageable) {
+        return ResponseEntity.ok(ApiResponse.success(bookingService.findAll(pageable).map(BookingResponse::from)));
     }
 
     @GetMapping("/history/{customerId}")
-    public ResponseEntity<ApiResponse<Page<Booking>>> findByCustomer(
+    public ResponseEntity<ApiResponse<Page<BookingResponse>>> findByCustomer(
             @PathVariable Long customerId, Pageable pageable) {
-        return ResponseEntity.ok(ApiResponse.success(bookingService.findByCustomer(customerId, pageable)));
+        return ResponseEntity.ok(ApiResponse.success(bookingService.findByCustomer(customerId, pageable).map(BookingResponse::from)));
     }
 
     @GetMapping("/{id}")
-    public ResponseEntity<ApiResponse<Booking>> findById(@PathVariable Long id) {
-        return ResponseEntity.ok(ApiResponse.success(bookingService.findById(id)));
+    public ResponseEntity<ApiResponse<BookingResponse>> findById(@PathVariable Long id) {
+        return ResponseEntity.ok(ApiResponse.success(BookingResponse.from(bookingService.findById(id))));
     }
 
     @GetMapping("/code/{code}")
-    public ResponseEntity<ApiResponse<Booking>> findByCode(@PathVariable String code) {
-        return ResponseEntity.ok(ApiResponse.success(bookingService.findByCode(code)));
+    public ResponseEntity<ApiResponse<BookingResponse>> findByCode(@PathVariable String code) {
+        return ResponseEntity.ok(ApiResponse.success(BookingResponse.from(bookingService.findByCode(code))));
     }
 
     @PostMapping("/{code}/confirm")
-    public ResponseEntity<ApiResponse<Booking>> confirmPayment(@PathVariable String code) {
-        return ResponseEntity.ok(ApiResponse.success(bookingService.confirmPayment(code)));
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<BookingResponse>> confirmPayment(@PathVariable String code) {
+        return ResponseEntity.ok(ApiResponse.success(BookingResponse.from(bookingService.confirmPayment(code))));
     }
 
     @PutMapping("/{code}/cancel")
-    public ResponseEntity<ApiResponse<Booking>> cancelBooking(
+    public ResponseEntity<ApiResponse<BookingResponse>> cancelBooking(
             @PathVariable String code,
             @RequestParam(defaultValue = "User requested cancellation") String reason) {
-        return ResponseEntity.ok(ApiResponse.success(bookingService.cancel(code, reason)));
+        return ResponseEntity.ok(ApiResponse.success(BookingResponse.from(bookingService.cancel(code, reason))));
     }
 
     @PatchMapping("/{id}/status")
-    public ResponseEntity<ApiResponse<Booking>> updateStatus(@PathVariable Long id, @RequestParam Booking.BookingStatus status) {
-        return ResponseEntity.ok(ApiResponse.success(bookingService.updateStatus(id, status)));
+    @org.springframework.security.access.prepost.PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<ApiResponse<BookingResponse>> updateStatus(@PathVariable Long id, @RequestParam Booking.BookingStatus status) {
+        return ResponseEntity.ok(ApiResponse.success(BookingResponse.from(bookingService.updateStatus(id, status))));
     }
 }

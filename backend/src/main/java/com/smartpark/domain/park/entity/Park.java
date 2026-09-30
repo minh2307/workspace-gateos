@@ -46,6 +46,12 @@ public class Park {
     @Builder.Default
     private ParkStatus status = ParkStatus.ACTIVE;
 
+    @Column(name = "image_url", length = 500)
+    private String imageUrl;
+
+    @Column(name = "image_alt", length = 200)
+    private String imageAlt;
+
     @CreatedDate
     @Column(name = "created_at", updatable = false)
     private LocalDateTime createdAt;

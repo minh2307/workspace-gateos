@@ -59,18 +59,6 @@ create table notifications (
         primary key (id)
     ) engine=InnoDB;
 
-create table parking_transactions (
-        amount_paid decimal(15,2),
-        entry_time datetime(6) not null,
-        exit_time datetime(6),
-        id bigint not null auto_increment,
-        parking_lot_id bigint not null,
-        vehicle_plate varchar(20) not null,
-        status enum ('EXITED','OVERSTAY','PARKED') not null,
-        vehicle_type enum ('BUS','CAR','MOTORBIKE','TRUCK') not null,
-        primary key (id)
-    ) engine=InnoDB;
-
 create table tickets (
         valid_date date not null,
         booking_id bigint,

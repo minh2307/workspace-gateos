@@ -3,29 +3,35 @@ package com.smartpark.domain.order.service;
 import com.smartpark.common.exception.BusinessException;
 import com.smartpark.common.exception.ConflictException;
 import com.smartpark.common.exception.ResourceNotFoundException;
-import com.smartpark.config.VNPayConfig;
 import com.smartpark.domain.booking.service.BookingService;
 import com.smartpark.domain.order.dto.PaymentDto;
 import com.smartpark.domain.order.entity.Order;
 import com.smartpark.domain.order.entity.Payment;
 import com.smartpark.domain.order.entity.PaymentMethod;
 import com.smartpark.domain.order.entity.Refund;
-import com.smartpark.domain.order.entity.Refund;
 import com.smartpark.domain.bi.entity.AnalyticsEvent;
 import com.smartpark.domain.bi.service.AnalyticsEventPublisher;
 import com.smartpark.domain.order.repository.PaymentMethodRepository;
 import com.smartpark.domain.order.repository.PaymentRepository;
+import com.smartpark.domain.order.repository.OrderRepository;
 import com.smartpark.domain.order.repository.RefundRepository;
+import com.smartpark.security.CurrentUserService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 
-import java.net.URLEncoder;
-import java.nio.charset.StandardCharsets;
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.time.ZoneId;
 import java.util.*;
+import vn.payos.model.v2.paymentRequests.CreatePaymentLinkResponse;
+import vn.payos.model.webhooks.Webhook;
+import vn.payos.model.webhooks.WebhookData;
 
 @Service
 @RequiredArgsConstructor
@@ -33,12 +39,23 @@ import java.util.*;
 public class PaymentService {
 
     private final PaymentRepository paymentRepository;
+    private final OrderRepository orderRepository;
     private final PaymentMethodRepository paymentMethodRepository;
     private final OrderService orderService;
     private final BookingService bookingService;
-    private final VNPayConfig vnPayConfig;
     private final RefundRepository refundRepository;
     private final AnalyticsEventPublisher analyticsEventPublisher;
+    private final CurrentUserService currentUserService;
+    private final com.smartpark.domain.inventory.config.InventoryProperties inventoryProperties;
+    private final com.smartpark.domain.inventory.service.InventoryReservationService inventoryReservationService;
+    private final com.smartpark.domain.cart.service.CartService cartService;
+    private final com.smartpark.event.outbox.PaymentEventFactory paymentEventFactory;
+    private final PayOSGateway payOSGateway;
+
+    @Transactional(readOnly = true)
+    public Page<Payment> findAll(Pageable pageable) {
+        return paymentRepository.findAll(pageable);
+    }
 
     /**
      * Tạo giao dịch thanh toán và trả về URL payment gateway.
@@ -47,8 +64,16 @@ public class PaymentService {
     public PaymentDto.PaymentResponse createPayment(PaymentDto.PaymentRequest request) {
         Order order = orderService.findByCode(request.getOrderCode());
 
-        if (order.getStatus() != Order.OrderStatus.PENDING) {
+        if (order.getStatus() != Order.OrderStatus.PENDING && order.getStatus() != Order.OrderStatus.PENDING_PAYMENT) {
             throw new ConflictException("ERR-PAY-001", "Chỉ có thể thanh toán đơn hàng PENDING.");
+        }
+
+        Optional<Payment> existing = paymentRepository.findFirstByOrderId(order.getId());
+        if (existing.isPresent()) {
+            if ("PAYOS".equalsIgnoreCase(existing.get().getProvider())) return response(existing.get());
+            PaymentDto.PaymentResponse response = new PaymentDto.PaymentResponse();
+            response.setPaymentUrl(createPaymentUrl(existing.get()));
+            return response;
         }
 
         PaymentMethod method = paymentMethodRepository.findByCode(request.getPaymentMethodCode())
@@ -66,19 +91,36 @@ public class PaymentService {
                 .status(Payment.PaymentStatus.PENDING)
                 // Transaction Ref: kết hợp orderCode và timestamp để đảm bảo unique mỗi lần thử lại
                 .transactionReference(order.getOrderCode() + "-" + System.currentTimeMillis())
+                .expiresAt(LocalDateTime.now().plusMinutes(inventoryProperties.getReservationTtlMinutes()))
                 .build();
 
-        paymentRepository.save(payment);
+        payment.setProvider(method.getCode().toUpperCase(Locale.ROOT));
+        payment.setPaymentCode("PAY-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase(Locale.ROOT));
+        paymentRepository.saveAndFlush(payment);
 
-        String paymentUrl = "";
-        if ("VNPAY".equalsIgnoreCase(method.getCode())) {
-            paymentUrl = createVNPayUrl(payment);
-        } else if ("MOMO".equalsIgnoreCase(method.getCode())) {
-            // TODO: implement MoMo
-            paymentUrl = "https://momo.vn/mock-url/" + payment.getTransactionReference();
-        } else {
-            throw new BusinessException("ERR-PAY-003", "Phương thức thanh toán không được hỗ trợ để tạo URL.");
+        if ("PAYOS".equalsIgnoreCase(method.getCode())) {
+            long providerOrderCode = payment.getId();
+            String description = "SP" + providerOrderCode;
+            CreatePaymentLinkResponse link = payOSGateway.create(providerOrderCode,
+                    order.getTotalAmount().longValueExact(), description,
+                    payment.getExpiresAt().atZone(ZoneId.systemDefault()).toEpochSecond());
+            validateCreatedLink(link, payment, description);
+            payment.setPayosOrderCode(providerOrderCode);
+            payment.setPaymentLinkId(link.getPaymentLinkId());
+            payment.setCheckoutUrl(link.getCheckoutUrl());
+            payment.setQrCode(link.getQrCode());
+            payment.setPaymentDescription(link.getDescription());
+            payment.setRecipientBin(link.getBin());
+            payment.setRecipientAccountNumber(link.getAccountNumber());
+            payment.setRecipientAccountName(link.getAccountName());
+            if (link.getExpiredAt() != null) {
+                payment.setExpiresAt(java.time.Instant.ofEpochSecond(link.getExpiredAt()).atZone(ZoneId.systemDefault()).toLocalDateTime());
+            }
+            paymentRepository.save(payment);
+            return response(payment);
         }
+
+        String paymentUrl = createPaymentUrl(payment);
 
         log.info("[PAYMENT CREATED] orderCode={} txRef={} method={}",
                 order.getOrderCode(), payment.getTransactionReference(), method.getCode());
@@ -88,168 +130,174 @@ public class PaymentService {
         return response;
     }
 
-    /**
-     * Xử lý IPN Webhook từ VNPay gửi về.
-     */
-    @Transactional
-    public String processVNPayIpn(Map<String, String> requestParams) {
-        log.info("[VNPAY IPN] Received IPN webhook: {}", requestParams);
-
-        String vnp_SecureHash = requestParams.get("vnp_SecureHash");
-        if (vnp_SecureHash == null) {
-            return "{\"RspCode\":\"99\",\"Message\":\"Unknown error\"}";
-        }
-        
-        requestParams.remove("vnp_SecureHash");
-        requestParams.remove("vnp_SecureHashType");
-
-        // Hash data
-        List<String> fieldNames = new ArrayList<>(requestParams.keySet());
-        Collections.sort(fieldNames);
-        StringBuilder hashData = new StringBuilder();
-        try {
-            for (String fieldName : fieldNames) {
-                String fieldValue = requestParams.get(fieldName);
-                if (fieldValue != null && !fieldValue.isEmpty()) {
-                    hashData.append(fieldName).append("=").append(URLEncoder.encode(fieldValue, StandardCharsets.UTF_8)).append("&");
-                }
-            }
-            if (hashData.length() > 0) hashData.setLength(hashData.length() - 1);
-        } catch (Exception e) {
-            log.error("Error creating hash data", e);
-        }
-
-        String secureHash = vnPayConfig.hmacSHA512(vnPayConfig.getVnpHashSecret(), hashData.toString());
-        
-        // 1. Verify Checksum (Chữ ký điện tử)
-        if (!secureHash.equals(vnp_SecureHash)) {
-            log.warn("[VNPAY IPN] Checksum failed.");
-            return "{\"RspCode\":\"97\",\"Message\":\"Invalid Checksum\"}";
-        }
-
-        String vnp_TxnRef = requestParams.get("vnp_TxnRef");
-        String vnp_ResponseCode = requestParams.get("vnp_ResponseCode");
-
-        Optional<Payment> optionalPayment = paymentRepository.findByTransactionReferenceForUpdate(vnp_TxnRef);
-        
-        // 2. Order Not Found
-        if (optionalPayment.isEmpty()) {
-            log.warn("[VNPAY IPN] Transaction {} not found.", vnp_TxnRef);
-            return "{\"RspCode\":\"01\",\"Message\":\"Order not found\"}";
-        }
-
-        Payment payment = optionalPayment.get();
-        Order order = payment.getOrder();
-
-        // 3. Verify Amount
-        long vnp_Amount = Long.parseLong(requestParams.get("vnp_Amount")) / 100;
-        if (payment.getAmount().longValue() != vnp_Amount) {
-            log.warn("[VNPAY IPN] Invalid amount. TxRef: {}, DB: {}, VNP: {}", vnp_TxnRef, payment.getAmount(), vnp_Amount);
-            return "{\"RspCode\":\"04\",\"Message\":\"Invalid amount\"}";
-        }
-
-        // 4. Order Already Confirmed
-        if (payment.getStatus() != Payment.PaymentStatus.PENDING) {
-            log.warn("[VNPAY IPN] Order already confirmed. TxRef: {}", vnp_TxnRef);
-            return "{\"RspCode\":\"02\",\"Message\":\"Order already confirmed\"}";
-        }
-
-        // 5. Update Status
-        if ("00".equals(vnp_ResponseCode)) {
-            payment.setStatus(Payment.PaymentStatus.SUCCESS);
-            payment.setPaymentTime(LocalDateTime.now());
-            paymentRepository.save(payment);
-
-            // Confirm order
-            orderService.confirmPayment(order.getOrderCode());
-
-            // If this order is linked to a booking, confirm the booking
-            if (order.getBookingId() != null) {
-                // Giả định order.getBookingId() lưu trữ id của Booking
-                bookingService.updateStatus(order.getBookingId(), com.smartpark.domain.booking.entity.Booking.BookingStatus.PAID);
-            }
-
-            log.info("[VNPAY IPN] Transaction {} SUCCESS.", vnp_TxnRef);
-        } else {
-            payment.setStatus(Payment.PaymentStatus.FAILED);
-            paymentRepository.save(payment);
-            // Có thể hủy Order hoặc giữ PENDING để user thử lại tùy nghiệp vụ
-            log.info("[VNPAY IPN] Transaction {} FAILED with code {}.", vnp_TxnRef, vnp_ResponseCode);
-
-            // Trigger PAYMENT_FAILED
-            analyticsEventPublisher.publish(
-                    AnalyticsEvent.EventType.PAYMENT_FAILED,
-                    order.getCustomer().getId(),
-                    "Payment",
-                    payment.getId(),
-                    payment.getAmount(),
-                    Map.of("reason", "VNPAY response code: " + vnp_ResponseCode)
-            );
-        }
-
-        return "{\"RspCode\":\"00\",\"Message\":\"Confirm Success\"}";
+    private PaymentDto.PaymentResponse response(Payment payment) {
+        PaymentDto.PaymentResponse response = new PaymentDto.PaymentResponse();
+        response.setPaymentUrl(payment.getCheckoutUrl());
+        response.setCheckoutUrl(payment.getCheckoutUrl());
+        response.setPaymentId(payment.getId());
+        response.setPaymentCode(payment.getPaymentCode());
+        response.setOrderCode(payment.getPayosOrderCode());
+        response.setPaymentLinkId(payment.getPaymentLinkId());
+        response.setQrCode(payment.getQrCode());
+        response.setStatus(payment.getStatus().name());
+        response.setAmount(payment.getAmount());
+        response.setCurrency(payment.getCurrency());
+        response.setDescription(payment.getPaymentDescription());
+        response.setExpiresAt(payment.getExpiresAt());
+        response.setAccount(new PaymentDto.Account(payment.getRecipientBin(), payment.getRecipientAccountNumber(),
+                payment.getRecipientAccountName()));
+        return response;
     }
 
-    private String createVNPayUrl(Payment payment) {
-        Map<String, String> vnp_Params = new HashMap<>();
-        vnp_Params.put("vnp_Version", "2.1.0");
-        vnp_Params.put("vnp_Command", "pay");
-        vnp_Params.put("vnp_TmnCode", vnPayConfig.getVnpTmnCode());
-        // vnp_Amount: số tiền nhân với 100
-        long amount = payment.getAmount().longValue() * 100;
-        vnp_Params.put("vnp_Amount", String.valueOf(amount));
-        vnp_Params.put("vnp_CurrCode", "VND");
-        vnp_Params.put("vnp_TxnRef", payment.getTransactionReference());
-        vnp_Params.put("vnp_OrderInfo", "Thanh toan don hang " + payment.getOrder().getOrderCode());
-        vnp_Params.put("vnp_OrderType", "other");
-        vnp_Params.put("vnp_Locale", "vn");
-        vnp_Params.put("vnp_ReturnUrl", vnPayConfig.getVnpReturnUrl());
-        vnp_Params.put("vnp_IpAddr", "127.0.0.1"); // Thực tế lấy từ request.getRemoteAddr()
+    private void validateCreatedLink(CreatePaymentLinkResponse link, Payment payment, String description) {
+        if (link == null || link.getQrCode() == null || link.getQrCode().isBlank()
+                || link.getPaymentLinkId() == null || link.getPaymentLinkId().isBlank()
+                || link.getCheckoutUrl() == null || link.getCheckoutUrl().isBlank()) {
+            throw new BusinessException(HttpStatus.BAD_GATEWAY, "PAYOS_INVALID_CREATE_RESPONSE",
+                    "PayOS did not return a complete payment request");
+        }
+        if (!Objects.equals(link.getOrderCode(), payment.getId())
+                || !Objects.equals(link.getAmount(), payment.getAmount().longValueExact())
+                || !"VND".equals(link.getCurrency()) || !description.equals(link.getDescription())) {
+            throw new BusinessException(HttpStatus.BAD_GATEWAY, "PAYOS_CREATE_REFERENCE_MISMATCH",
+                    "PayOS payment request does not match the SmartPark order");
+        }
+    }
 
-        Calendar cld = Calendar.getInstance(TimeZone.getTimeZone("Etc/GMT+7"));
-        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("yyyyMMddHHmmss");
-        String vnp_CreateDate = LocalDateTime.now().format(formatter);
-        vnp_Params.put("vnp_CreateDate", vnp_CreateDate);
+    private String createPaymentUrl(Payment payment) {
+        if ("PAYOS".equalsIgnoreCase(payment.getPaymentMethod().getCode())) return payment.getCheckoutUrl();
+        throw new BusinessException("ERR-PAY-003", "Phương thức thanh toán không được hỗ trợ để tạo URL.");
+    }
 
-        // Hạn thanh toán 15 phút
-        String vnp_ExpireDate = LocalDateTime.now().plusMinutes(15).format(formatter);
-        vnp_Params.put("vnp_ExpireDate", vnp_ExpireDate);
-
-        // Build URL
-        List<String> fieldNames = new ArrayList<>(vnp_Params.keySet());
-        Collections.sort(fieldNames);
-        StringBuilder hashData = new StringBuilder();
-        StringBuilder query = new StringBuilder();
+    /** Only a verified PayOS webhook may perform this terminal transition. */
+    @Transactional
+    public void processPayOSWebhook(Webhook webhook) {
+        final WebhookData data;
         try {
-            for (String fieldName : fieldNames) {
-                String fieldValue = vnp_Params.get(fieldName);
-                if (fieldValue != null && !fieldValue.isEmpty()) {
-                    hashData.append(fieldName).append("=").append(URLEncoder.encode(fieldValue, StandardCharsets.UTF_8)).append("&");
-                    query.append(URLEncoder.encode(fieldName, StandardCharsets.UTF_8)).append("=").append(URLEncoder.encode(fieldValue, StandardCharsets.UTF_8)).append("&");
-                }
-            }
-            if (hashData.length() > 0) hashData.setLength(hashData.length() - 1);
-            if (query.length() > 0) query.setLength(query.length() - 1);
-        } catch (Exception e) {
-            log.error("Error building VNPay URL", e);
+            data = payOSGateway.verify(webhook);
+        } catch (RuntimeException invalid) {
+            log.warn("[PAYOS WEBHOOK] invalid signature category={}", invalid.getClass().getSimpleName());
+            throw new BusinessException(HttpStatus.UNAUTHORIZED, "PAYOS_INVALID_SIGNATURE", "Invalid PayOS webhook signature");
+        }
+        if (data == null || data.getOrderCode() == null) {
+            throw new BusinessException("PAYOS_INVALID_DATA", "PayOS webhook data is incomplete");
+        }
+        PaymentRepository.TransitionTarget target = paymentRepository.findTransitionTargetByPayosOrderCode(data.getOrderCode())
+                .orElseThrow(() -> new ResourceNotFoundException("PayOS orderCode", data.getOrderCode()));
+        Order order = orderRepository.findByIdForUpdate(target.getOrderId())
+                .orElseThrow(() -> new ResourceNotFoundException("Order", target.getOrderId()));
+        Payment payment = paymentRepository.findByIdForUpdate(target.getPaymentId())
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", target.getPaymentId()));
+
+        if (!"PAYOS".equals(payment.getProvider()) || !Objects.equals(payment.getPayosOrderCode(), data.getOrderCode())
+                || !Objects.equals(payment.getPaymentLinkId(), data.getPaymentLinkId())) {
+            throw new BusinessException("PAYOS_REFERENCE_MISMATCH", "PayOS payment reference mismatch");
+        }
+        if (data.getAmount() == null || payment.getAmount().compareTo(BigDecimal.valueOf(data.getAmount())) != 0) {
+            log.warn("[PAYOS WEBHOOK] amount mismatch paymentCode={}", payment.getPaymentCode());
+            throw new BusinessException("PAYOS_AMOUNT_MISMATCH", "PayOS amount does not match order total");
+        }
+        if (!"VND".equals(data.getCurrency()) || !"00".equals(data.getCode())
+                || webhook.getSuccess() == null || !webhook.getSuccess()) {
+            throw new BusinessException("PAYOS_PAYMENT_NOT_SUCCESSFUL", "PayOS webhook is not a successful payment");
+        }
+        if (payment.getStatus() == Payment.PaymentStatus.SUCCESS) return;
+        if (payment.getStatus() == Payment.PaymentStatus.EXPIRED || order.getStatus() == Order.OrderStatus.EXPIRED) {
+            throw new ConflictException("RESERVATION_EXPIRED", "Reservation đã hết hạn; payment cần đối soát thủ công");
+        }
+        if (payment.getStatus() != Payment.PaymentStatus.PENDING) {
+            throw new ConflictException("PAYMENT_NOT_CONFIRMABLE", "Payment is not confirmable");
         }
 
-        String secureHash = vnPayConfig.hmacSHA512(vnPayConfig.getVnpHashSecret(), hashData.toString());
-        query.append("&vnp_SecureHash=").append(secureHash);
-        
-        return vnPayConfig.getVnpPayUrl() + "?" + query.toString();
+        var issuedTickets = inventoryReservationService.confirmOrder(order.getId());
+        payment.setStatus(Payment.PaymentStatus.SUCCESS);
+        payment.setPaymentTime(parsePayOSTime(data.getTransactionDateTime()));
+        payment.setProviderTransactionId(data.getReference());
+        paymentRepository.save(payment);
+        cartService.clearAfterVerifiedPayment(order.getCustomer().getUserId(), order);
+        paymentEventFactory.paymentSucceeded(payment, order, issuedTickets);
+    }
+
+    private LocalDateTime parsePayOSTime(String value) {
+        if (value == null || value.isBlank()) return LocalDateTime.now();
+        try { return LocalDateTime.parse(value, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")); }
+        catch (RuntimeException ignored) { return LocalDateTime.now(); }
+    }
+
+    /** Test-profile helper: exercises the same post-verification transaction without a browser-side success shortcut. */
+    @Transactional
+    public Payment completeForE2e(Long paymentId) {
+        Payment payment = paymentRepository.findByIdForUpdate(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
+        Order order = orderRepository.findByIdForUpdate(payment.getOrder().getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Order", payment.getOrder().getId()));
+        if (payment.getStatus() == Payment.PaymentStatus.SUCCESS) return payment;
+        if (payment.getStatus() != Payment.PaymentStatus.PENDING) {
+            throw new ConflictException("PAYMENT_NOT_CONFIRMABLE", "Payment is not confirmable");
+        }
+        var issuedTickets = inventoryReservationService.confirmOrder(order.getId());
+        payment.setStatus(Payment.PaymentStatus.SUCCESS);
+        payment.setPaymentTime(LocalDateTime.now());
+        payment.setProviderTransactionId("E2E-VERIFIED-" + paymentId);
+        paymentRepository.save(payment);
+        cartService.clearAfterVerifiedPayment(order.getCustomer().getUserId(), order);
+        paymentEventFactory.paymentSucceeded(payment, order, issuedTickets);
+        return payment;
     }
 
     // ──────────────────────────── REFUND LOGIC ─────────────────────────────
 
+    @Transactional(readOnly = true)
+    public Payment findById(Long paymentId) {
+        if (currentUserService.isCustomer()) {
+            return paymentRepository.findByIdAndCustomerUserId(paymentId, currentUserService.currentUserId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
+        }
+        return paymentRepository.findById(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
+    }
+
+    @Transactional
+    public Payment cancel(Long paymentId) {
+        Payment visible = findById(paymentId);
+        Order order = orderRepository.findByIdForUpdate(visible.getOrder().getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Order", visible.getOrder().getId()));
+        Payment payment = paymentRepository.findByIdForUpdate(paymentId)
+                .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
+        if (payment.getStatus() == Payment.PaymentStatus.CANCELLED) return payment;
+        if (payment.getStatus() == Payment.PaymentStatus.SUCCESS || order.getStatus() == Order.OrderStatus.PAID) {
+            throw new ConflictException("PAYMENT_ALREADY_SUCCESS", "Thanh toán đã thành công và không thể hủy.");
+        }
+        if (payment.getStatus() != Payment.PaymentStatus.PENDING) {
+            throw new ConflictException("PAYMENT_NOT_CANCELLABLE", "Thanh toán không còn ở trạng thái có thể hủy.");
+        }
+        if ("PAYOS".equals(payment.getProvider()) && payment.getPayosOrderCode() != null) {
+            payOSGateway.cancel(payment.getPayosOrderCode(), "Customer cancelled before payment");
+        }
+        inventoryReservationService.releaseOrder(order.getId(),
+                com.smartpark.domain.inventory.entity.TicketInventoryReservation.ReservationStatus.CANCELLED,
+                "Payment cancelled by customer");
+        return paymentRepository.findById(paymentId).orElse(payment);
+    }
+
     @Transactional
     public Refund requestRefund(Long paymentId, String reason) {
-        Payment payment = paymentRepository.findById(paymentId)
-                .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
+        Payment payment;
+        if (currentUserService.isCustomer()) {
+            payment = paymentRepository.findByIdAndCustomerUserId(paymentId, currentUserService.currentUserId())
+                    .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
+        } else {
+            payment = paymentRepository.findById(paymentId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Payment", paymentId));
+        }
 
         if (payment.getStatus() != Payment.PaymentStatus.SUCCESS) {
             throw new ConflictException("ERR-PAY-004", "Chỉ có thể hoàn tiền cho giao dịch SUCCESS.");
         }
+
+        refundRepository.findFirstByPaymentIdAndStatusIn(paymentId,
+                        List.of(Refund.RefundStatus.PENDING, Refund.RefundStatus.APPROVED, Refund.RefundStatus.COMPLETED))
+                .ifPresent(existing -> { throw new ConflictException("ERR-PAY-006", "Yêu cầu hoàn tiền đã tồn tại."); });
 
         Refund refund = Refund.builder()
                 .payment(payment)
@@ -267,6 +315,9 @@ public class PaymentService {
         Refund refund = refundRepository.findById(refundId)
                 .orElseThrow(() -> new ResourceNotFoundException("Refund", refundId));
 
+        if (refund.getStatus() == Refund.RefundStatus.COMPLETED) {
+            return refund;
+        }
         if (refund.getStatus() != Refund.RefundStatus.PENDING) {
             throw new ConflictException("ERR-PAY-005", "Chỉ có thể duyệt hoàn tiền ở trạng thái PENDING.");
         }
@@ -278,7 +329,7 @@ public class PaymentService {
         refund.setStatus(Refund.RefundStatus.APPROVED);
         Refund saved = refundRepository.save(refund);
 
-        // TODO: Call Gateway API (VNPay/MoMo/Stripe) to process the actual refund.
+        // TODO: Call the configured gateway API to process the actual refund.
         // Once Gateway replies success, update status to COMPLETED. 
         // For now, we simulate success.
         
@@ -287,7 +338,8 @@ public class PaymentService {
 
         // Có thể cần gọi bookingService/ticketService để cancel nếu chưa cancel
         if (payment.getOrder().getBookingId() != null) {
-            bookingService.cancel(payment.getOrder().getOrderCode(), "Hoàn tiền được duyệt: " + refund.getReason());
+            bookingService.updateStatus(payment.getOrder().getBookingId(),
+                    com.smartpark.domain.booking.entity.Booking.BookingStatus.CANCELLED);
         }
 
         // Trigger REFUND_ISSUED

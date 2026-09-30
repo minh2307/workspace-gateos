@@ -35,6 +35,22 @@ public class EmployeeService {
     }
 
     @Transactional
+    public Employee update(Long id, Employee updated) {
+        Employee existing = findById(id);
+        if (updated.getPhone() != null && !updated.getPhone().equals(existing.getPhone())
+                && employeeRepository.findByPhone(updated.getPhone()).isPresent()) {
+            throw new BusinessException("Số điện thoại '" + updated.getPhone() + "' đã được sử dụng.");
+        }
+        existing.setFullName(updated.getFullName());
+        existing.setPhone(updated.getPhone());
+        existing.setEmail(updated.getEmail());
+        existing.setSalary(updated.getSalary());
+        existing.setHireDate(updated.getHireDate());
+        if (updated.getStatus() != null) existing.setStatus(updated.getStatus());
+        return employeeRepository.save(existing);
+    }
+
+    @Transactional
     public void softDelete(Long id) {
         Employee employee = findById(id);
         employee.setStatus(Employee.EmployeeStatus.RESIGNED);

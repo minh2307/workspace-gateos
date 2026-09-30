@@ -1,8 +1,11 @@
 package com.smartpark.domain.feedback.service;
 
 import com.smartpark.common.exception.BusinessException;
+import com.smartpark.domain.customer.entity.Customer;
+import com.smartpark.domain.customer.repository.CustomerRepository;
 import com.smartpark.domain.feedback.entity.Feedback;
 import com.smartpark.domain.feedback.repository.FeedbackRepository;
+import com.smartpark.security.CurrentUserService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,6 +28,8 @@ import static org.mockito.Mockito.*;
 class FeedbackServiceTest {
 
     @Mock private FeedbackRepository feedbackRepository;
+    @Mock private CustomerRepository customerRepository;
+    @Mock private CurrentUserService currentUserService;
     @InjectMocks private FeedbackService feedbackService;
 
     private Feedback feedback;
@@ -48,9 +53,14 @@ class FeedbackServiceTest {
 
     @Test
     void create_ShouldSaveFeedback() {
+        Customer currentCustomer = Customer.builder().id(7L).fullName("Current Customer").build();
+        feedback.setCustomer(Customer.builder().id(99L).fullName("Spoofed Customer").build());
+        when(currentUserService.currentCustomerId()).thenReturn(7L);
+        when(customerRepository.findById(7L)).thenReturn(Optional.of(currentCustomer));
         when(feedbackRepository.save(any())).thenReturn(feedback);
         Feedback result = feedbackService.create(feedback);
         assertThat(result.getContent()).isEqualTo("Loved it!");
+        assertThat(result.getCustomer().getId()).isEqualTo(7L);
     }
 
     @Test

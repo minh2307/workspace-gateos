@@ -4,6 +4,7 @@ import com.smartpark.domain.ride.entity.Ride;
 import com.smartpark.domain.ride.service.RideService;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.data.domain.PageImpl;
@@ -22,6 +23,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 
 @WebMvcTest(RideController.class)
+@AutoConfigureMockMvc(addFilters = false)
 class RideControllerTest {
 
     @Autowired
@@ -30,6 +32,15 @@ class RideControllerTest {
     @MockBean
     private RideService rideService;
 
+    @MockBean
+    private com.smartpark.security.JwtService jwtService;
+
+    @MockBean
+    private com.smartpark.security.JwtAuthenticationFilter jwtAuthenticationFilter;
+
+    @MockBean
+    private com.smartpark.security.RateLimitFilter rateLimitFilter;
+
     @Test
     @WithMockUser(authorities = {"USER"})
     void getAllRides_ShouldReturnOk() throws Exception {
@@ -37,6 +48,8 @@ class RideControllerTest {
         ride.setId(1L);
         ride.setName("Roller Coaster");
         ride.setCode("R01");
+        ride.setZone(com.smartpark.domain.park.entity.Zone.builder().code("Z1").name("Zone")
+                .park(com.smartpark.domain.park.entity.Park.builder().code("P1").name("Park").build()).build());
 
         when(rideService.findAll(any(PageRequest.class))).thenReturn(new PageImpl<>(List.of(ride)));
 
@@ -45,7 +58,7 @@ class RideControllerTest {
                 .param("size", "10")
                 .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.content[0].name").value("Roller Coaster"));
+                .andExpect(jsonPath("$.data.content[0].name").value("Roller Coaster"));
     }
 
     @Test
@@ -54,13 +67,15 @@ class RideControllerTest {
         Ride ride = new Ride();
         ride.setId(1L);
         ride.setName("Roller Coaster");
+        ride.setZone(com.smartpark.domain.park.entity.Zone.builder().code("Z1").name("Zone")
+                .park(com.smartpark.domain.park.entity.Park.builder().code("P1").name("Park").build()).build());
 
         when(rideService.findById(1L)).thenReturn(ride);
 
         mockMvc.perform(get("/api/v1/rides/1")
                 .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.name").value("Roller Coaster"));
+                .andExpect(jsonPath("$.data.name").value("Roller Coaster"));
     }
 
     @Test
@@ -74,6 +89,6 @@ class RideControllerTest {
         mockMvc.perform(get("/api/v1/rides/1/queue")
                 .accept(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.estimatedWaitTimeMinutes").value(15));
+                .andExpect(jsonPath("$.data.estimatedWaitTimeMinutes").value(15));
     }
 }

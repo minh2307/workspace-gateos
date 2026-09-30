@@ -3,6 +3,12 @@ package com.smartpark.domain.incident.service;
 import com.smartpark.common.exception.BusinessException;
 import com.smartpark.domain.incident.entity.Incident;
 import com.smartpark.domain.incident.repository.IncidentRepository;
+import com.smartpark.domain.park.entity.Park;
+import com.smartpark.domain.park.entity.Zone;
+import com.smartpark.domain.park.repository.ZoneRepository;
+import com.smartpark.event.outbox.OutboxService;
+import com.smartpark.security.CurrentUserService;
+import com.smartpark.security.ParkAuthorizationService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,6 +31,10 @@ import static org.mockito.Mockito.*;
 class IncidentServiceTest {
 
     @Mock private IncidentRepository incidentRepository;
+    @Mock private ZoneRepository zoneRepository;
+    @Mock private CurrentUserService currentUserService;
+    @Mock private ParkAuthorizationService parkAuthorizationService;
+    @Mock private OutboxService outboxService;
     @InjectMocks private IncidentService incidentService;
 
     private Incident incident;
@@ -37,6 +47,7 @@ class IncidentServiceTest {
         incident.setReporterId(1L);
         incident.setDescription("Please clean");
         incident.setStatus(Incident.IncidentStatus.OPEN);
+        incident.setZone(Zone.builder().id(1L).park(Park.builder().id(1L).build()).build());
     }
 
     @Test
@@ -48,6 +59,7 @@ class IncidentServiceTest {
 
     @Test
     void create_ShouldSaveIncident() {
+        when(zoneRepository.findById(1L)).thenReturn(Optional.of(incident.getZone()));
         when(incidentRepository.save(any())).thenReturn(incident);
         Incident result = incidentService.create(incident);
         assertThat(result.getDescription()).isEqualTo("Please clean");
